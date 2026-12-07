@@ -11,7 +11,7 @@ const PAGE_SIZE = 6;
 const EMPTY_FORM = { name: '', email: '', password: '', title: '', dept: '' };
 
 // Admin: faculty profiles, the services offered, and which staff member offers what.
-export default function ManageStaff() {
+export default function ManageStaff({ embedded = false }) {
   const { db, commit, toast } = useApp();
   const [query, setQuery] = useState('');
   const [service, setService] = useState('');
@@ -62,8 +62,8 @@ export default function ManageStaff() {
     <>
       <div className="page-header">
         <div>
-          <h1>Manage Staff</h1>
-          <p className="page-subtitle">Manage faculty profiles, services, and availability.</p>
+          {embedded ? <h2>Staff profiles</h2> : <h1>Manage Staff</h1>}
+          {!embedded && <p className="page-subtitle">Manage faculty profiles, services, and availability.</p>}
         </div>
         <button className="button button-primary button-large" onClick={() => setAdding(!adding)}><Icon name="plus" size={18} /> Add staff</button>
       </div>

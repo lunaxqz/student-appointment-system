@@ -7,7 +7,6 @@ import Auth from './modules/auth/Auth.jsx';
 import Landing from './modules/auth/Landing.jsx';
 import FindFaculty from './modules/services/FindFaculty.jsx';
 import Schedule from './modules/services/Schedule.jsx';
-import ManageStaff from './modules/services/ManageStaff.jsx';
 import ManageSchedules from './modules/services/ManageSchedules.jsx';
 import Book from './modules/appointments/Book.jsx';
 import StaffDashboard from './modules/appointments/StaffDashboard.jsx';
@@ -22,7 +21,7 @@ import ManageAppointments from './modules/admin/ManageAppointments.jsx';
 const NAV = {
   student: [['dashboard', 'Dashboard', 'dashboard'], ['find', 'Find Faculty', 'search'], ['book', 'Book Appointment', 'calendar'], ['mine', 'My Appointments', 'calendarCheck'], ['history', 'Appointment History', 'history']],
   staff: [['dashboard', 'Dashboard', 'dashboard'], ['requests', 'Appointment Requests', 'inbox'], ['schedule', 'Schedule', 'calendar'], ['history', 'Appointment History', 'history']],
-  admin: [['dashboard', 'Dashboard', 'dashboard'], ['users', 'Manage Users', 'users'], ['staff', 'Manage Staff', 'userPlus'], ['schedules', 'Manage Schedules', 'clock'], ['appts', 'Manage Appointments', 'calendarCheck']],
+  admin: [['dashboard', 'Dashboard', 'dashboard'], ['users', 'Manage Users', 'users'], ['schedules', 'Manage Schedules', 'clock'], ['appts', 'Manage Appointments', 'calendarCheck']],
 };
 const PORTAL_LABEL = { student: 'Student portal', staff: 'Faculty portal', admin: 'Admin portal' };
 const ROLE_LABEL = { student: 'Student', staff: 'Faculty member', admin: 'Administrator' };
@@ -79,7 +78,7 @@ export default function App() {
       schedule: <Schedule staffId={me.id} title="Schedule" subtitle="Manage availability and review confirmed appointments." />,
       history: <StaffAppointments mode="history" />,
     },
-    admin: { dashboard: <Dashboard />, users: <Users />, staff: <ManageStaff />, schedules: <ManageSchedules />, appts: <ManageAppointments /> },
+    admin: { dashboard: <Dashboard />, users: <Users />, schedules: <ManageSchedules />, appts: <ManageAppointments /> },
   };
   const title = (NAV[me.role].find(([key]) => key === page) || NAV[me.role][0])[1];
 
