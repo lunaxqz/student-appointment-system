@@ -1,14 +1,22 @@
-// Provisional sign-in for the API. The admin routes only depend on `req.user`
-// (see middleware/auth.js), so this file can be replaced by the team's own login later.
+// Authentication & account lifecycle for the API (PostgreSQL-backed).
 const bcrypt = require('bcryptjs');
 const pool = require('../db');
 const { sign } = require('../utils/token');
 const httpError = require('../utils/httpError');
+const { isWmsuEmail, issueOtp, verifyAndConsumeOtp } = require('../utils/otp');
 
 // Compared against when the email is unknown, so "no such user" and "wrong password" take similar time.
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
 const publicUser = (u) => ({ id: u.user_id, name: u.full_name, email: u.email, role: u.role });
+
+function requireWmsuEmail(rawEmail) {
+    const email = String(rawEmail || '').trim().toLowerCase();
+    if (!isWmsuEmail(email)) {
+        throw httpError(400, 'Use your @wmsu.edu.ph email address.');
+    }
+    return email;
+}
 
 async function login(req, res) {
     const email = String(req.body.email).trim().toLowerCase();
@@ -29,20 +37,45 @@ function me(req, res) {
     res.json({ user: publicUser(req.user) });
 }
 
+async function requestSignupOtp(req, res) {
+    const email = requireWmsuEmail(req.body.email);
+    const { role } = req.body;
+    const studentId = role === 'student' && req.body.student_id ? String(req.body.student_id).trim() : null;
+
+    const existingEmail = await pool.query('SELECT 1 FROM users WHERE email = $1', [email]);
+    if (existingEmail.rows[0]) {
+        throw httpError(409, 'An account with this email already exists.');
+    }
+
+    if (studentId) {
+        const existingId = await pool.query('SELECT 1 FROM users WHERE student_id = $1', [studentId]);
+        if (existingId.rows[0]) {
+            throw httpError(409, 'An account with this student ID already exists.');
+        }
+    }
+
+    const { cooldownSeconds } = await issueOtp(email, 'signup');
+    res.json({ ok: true, cooldownSeconds, message: 'Verification code sent to your WMSU email.' });
+}
+
 // Self-service sign-up for students and faculty. Administrators can only be created by another administrator
 // (Manage Users) or with `npm run create-admin`, never through this public route.
 async function register(req, res) {
-    const { full_name, password, role } = req.body;
+    const { full_name, password, role, otp } = req.body;
+    const email = requireWmsuEmail(req.body.email);
     const isStudent = role === 'student';
     const student_id = isStudent ? String(req.body.student_id).trim() : null;
     const course = isStudent ? String(req.body.course).trim() : null;
+
+    await verifyAndConsumeOtp(email, 'signup', otp);
+
     const password_hash = await bcrypt.hash(password, 10);
 
     try {
         const { rows } = await pool.query(
             `INSERT INTO users (full_name, email, password_hash, role, student_id, course) VALUES ($1, $2, $3, $4, $5, $6)
              RETURNING user_id, full_name, email, role`,
-            [full_name.trim(), String(req.body.email).trim().toLowerCase(), password_hash, role, student_id, course]
+            [full_name.trim(), email, password_hash, role, student_id, course]
         );
         res.status(201).json({ token: sign({ sub: rows[0].user_id, role: rows[0].role }), user: publicUser(rows[0]) });
     } catch (err) {
@@ -51,6 +84,38 @@ async function register(req, res) {
         }
         throw err;
     }
+}
+
+async function requestResetOtp(req, res) {
+    const email = requireWmsuEmail(req.body.email);
+    const { rows } = await pool.query('SELECT user_id, is_active FROM users WHERE email = $1', [email]);
+    let cooldownSeconds = 60;
+
+    if (rows[0] && rows[0].is_active) {
+        const result = await issueOtp(email, 'reset');
+        cooldownSeconds = result.cooldownSeconds;
+    }
+
+    res.json({
+        ok: true,
+        cooldownSeconds,
+        message: 'If an account exists for that WMSU email, a reset code has been sent.',
+    });
+}
+
+async function resetPassword(req, res) {
+    const email = requireWmsuEmail(req.body.email);
+    const { otp, new_password } = req.body;
+
+    await verifyAndConsumeOtp(email, 'reset', otp);
+
+    const { rows } = await pool.query('SELECT user_id, is_active FROM users WHERE email = $1', [email]);
+    if (!rows[0]) throw httpError(404, 'No account found for that email.');
+    if (!rows[0].is_active) throw httpError(403, 'This account has been deactivated.');
+
+    const password_hash = await bcrypt.hash(new_password, 10);
+    await pool.query('UPDATE users SET password_hash = $2 WHERE user_id = $1', [rows[0].user_id, password_hash]);
+    res.json({ ok: true, message: 'Password updated. You can now sign in.' });
 }
 
 async function changePassword(req, res) {
@@ -63,4 +128,12 @@ async function changePassword(req, res) {
     res.status(204).end();
 }
 
-module.exports = { login, me, register, changePassword };
+module.exports = {
+    login,
+    me,
+    requestSignupOtp,
+    register,
+    requestResetOtp,
+    resetPassword,
+    changePassword,
+};

@@ -123,3 +123,18 @@ CREATE UNIQUE INDEX uq_appointments_active_slot
 
 CREATE INDEX idx_appointment_history_appointment
     ON appointment_history(appointment_id);
+
+-- 7. EMAIL OTPS (sign-up verification & password reset)
+CREATE TABLE IF NOT EXISTS email_otps (
+    otp_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email VARCHAR(150) NOT NULL,
+    purpose VARCHAR(20) NOT NULL CHECK (purpose IN ('signup', 'reset')),
+    code_hash TEXT NOT NULL,
+    attempts SMALLINT NOT NULL DEFAULT 0,
+    expires_at TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_email_otps_lookup
+    ON email_otps (email, purpose, created_at DESC);

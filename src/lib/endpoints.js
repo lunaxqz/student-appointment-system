@@ -6,8 +6,11 @@ const clean = (params) => Object.fromEntries(Object.entries(params).filter(([, v
 
 export const authApi = {
   login: (email, password) => api.post('/auth/login', { email, password }).then((r) => r.data), // { token, user }
-  // body: { full_name, email, password, role: 'student' | 'staff', student_id?, course? } -> { token, user }
+  requestSignupOtp: (body) => api.post('/auth/register/request-otp', body).then((r) => r.data),
+  // body: { full_name, email, password, role: 'student' | 'staff', otp, student_id?, course? } -> { token, user }
   register: (body) => api.post('/auth/register', body).then((r) => r.data),
+  requestResetOtp: (email) => api.post('/auth/forgot-password/request-otp', { email }).then((r) => r.data),
+  resetPassword: (email, otp, new_password) => api.post('/auth/forgot-password/reset', { email, otp, new_password }).then((r) => r.data),
   me: (signal) => api.get('/auth/me', { signal }).then((r) => r.data.user),
   changePassword: (current_password, new_password) => api.patch('/auth/password', { current_password, new_password }),
 };
