@@ -2,9 +2,33 @@ const express = require('express');
 const { body } = require('express-validator');
 const validate = require('../utils/validate');
 const { authenticate } = require('../middleware/auth');
-const { login, me, register, changePassword } = require('../controllers/authController');
+const {
+    login,
+    me,
+    requestSignupOtp,
+    register,
+    requestResetOtp,
+    resetPassword,
+    changePassword,
+} = require('../controllers/authController');
 
 const router = express.Router();
+
+const wmsuEmailRule = body('email')
+    .isString()
+    .trim()
+    .isEmail()
+    .isLength({ max: 150 })
+    .withMessage('A valid email is required.')
+    .bail()
+    .custom((value) => String(value).trim().toLowerCase().endsWith('@wmsu.edu.ph'))
+    .withMessage('Use your @wmsu.edu.ph email address.');
+
+const otpRule = body('otp')
+    .isString()
+    .trim()
+    .matches(/^\d{6}$/)
+    .withMessage('Enter the 6-digit verification code.');
 
 router.post(
     '/login',
@@ -17,16 +41,43 @@ router.post(
 router.get('/me', authenticate, me);
 
 router.post(
+    '/register/request-otp',
+    validate([
+        wmsuEmailRule,
+        body('role').optional().isIn(['student', 'staff']).withMessage('Role must be student or staff.'),
+        body('student_id').optional({ values: 'falsy' }).isString().trim().isLength({ max: 30 }),
+    ]),
+    requestSignupOtp
+);
+
+router.post(
     '/register',
     validate([
         body('full_name').isString().trim().isLength({ min: 1, max: 100 }).withMessage('Full name is required (100 characters max).'),
-        body('email').isString().trim().isEmail().isLength({ max: 150 }).withMessage('A valid email is required.'),
+        wmsuEmailRule,
         body('password').isString().isLength({ min: 6, max: 72 }).withMessage('Password must be 6 to 72 characters.'),
         body('role').isIn(['student', 'staff']).withMessage('Role must be student or staff.'),
         body('student_id').if(body('role').equals('student')).isString().trim().isLength({ min: 1, max: 30 }).withMessage('Student ID is required (30 characters max).'),
         body('course').if(body('role').equals('student')).isString().trim().isLength({ min: 1, max: 100 }).withMessage('Course is required (100 characters max).'),
+        otpRule,
     ]),
     register
+);
+
+router.post(
+    '/forgot-password/request-otp',
+    validate([wmsuEmailRule]),
+    requestResetOtp
+);
+
+router.post(
+    '/forgot-password/reset',
+    validate([
+        wmsuEmailRule,
+        otpRule,
+        body('new_password').isString().isLength({ min: 6, max: 72 }).withMessage('New password must be 6 to 72 characters.'),
+    ]),
+    resetPassword
 );
 
 router.patch(

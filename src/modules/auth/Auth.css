@@ -41,8 +41,12 @@
 
 .auth-step-track {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
+}
+
+.auth-step-track--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .auth-step-segment {
@@ -133,6 +137,55 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
+}
+
+.auth-otp-input {
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: 0.35em;
+  text-align: center;
+}
+
+.auth-otp-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.auth-forgot-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.auth-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--color-primary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-link-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.auth-link-btn:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.auth-success-text {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--color-completed-bg);
+  color: var(--color-completed-text);
+  font-size: 0.88rem;
+  font-weight: 500;
 }
 
 @media (max-width: 600px) {
