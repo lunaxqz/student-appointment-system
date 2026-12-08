@@ -5,11 +5,11 @@ const httpError = require('../utils/httpError');
 
 const toStaff = (r) => ({
     id: r.user_id, full_name: r.full_name, email: r.email, is_active: r.is_active,
-    title: r.title, dept: r.dept, bio: r.bio, service_ids: r.service_ids,
+    title: r.title, college: r.college, dept: r.dept, bio: r.bio, service_ids: r.service_ids,
 });
 
 const STAFF_SELECT = `
-    SELECT u.user_id, u.full_name, u.email, u.is_active, u.title, u.dept, u.bio,
+    SELECT u.user_id, u.full_name, u.email, u.is_active, u.title, u.college, u.dept, u.bio,
            COALESCE((SELECT array_agg(ss.service_id ORDER BY ss.service_id) FROM staff_services ss
                      JOIN services s ON s.service_id = ss.service_id AND s.is_active
                      WHERE ss.staff_id = u.user_id), '{}') AS service_ids
@@ -22,11 +22,12 @@ async function listStaff(req, res) {
 
 async function updateProfile(req, res) {
     const id = Number(req.params.id);
-    const { title, dept, bio } = req.body;
+    const { title, college, dept, bio } = req.body;
     const { rows } = await pool.query(
-        `UPDATE users SET title = COALESCE($2::varchar, title), dept = COALESCE($3::varchar, dept), bio = COALESCE($4::text, bio)
+        `UPDATE users SET title = COALESCE($2::varchar, title), college = COALESCE($3::varchar, college),
+                          dept = COALESCE($4::varchar, dept), bio = COALESCE($5::text, bio)
          WHERE user_id = $1 AND role = 'staff' RETURNING user_id`,
-        [id, title ?? null, dept ?? null, bio ?? null]
+        [id, title ?? null, college ?? null, dept ?? null, bio ?? null]
     );
     if (!rows[0]) throw httpError(404, 'Faculty member not found.');
     const updated = await pool.query(`${STAFF_SELECT} WHERE u.user_id = $1`, [id]);

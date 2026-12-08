@@ -7,10 +7,11 @@ import LoadState from '../../components/LoadState.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { adminApi, catalogApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
+import { WMSU_COLLEGES, WMSU_OFFICES, formatOrigin } from '../../lib/wmsuCatalog.js';
 import { userCode } from '../admin/userCode.js';
 
 const PAGE_SIZE = 6;
-const EMPTY_FORM = { name: '', email: '', password: '', title: '', dept: '' };
+const EMPTY_FORM = { name: '', email: '', password: '', title: '', college: '', dept: '' };
 
 // Admin: faculty profiles, the services offered, and which staff member offers what. Everything is saved in PostgreSQL.
 export default function ManageStaff({ embedded = false }) {
@@ -34,7 +35,7 @@ export default function ManageStaff({ embedded = false }) {
   const list = staff
     .filter((u) => !service || u.service_ids.includes(Number(service)))
     .filter((u) => !status || (status === 'active') === u.is_active)
-    .filter((u) => (u.full_name + u.email + u.title + u.dept).toLowerCase().includes(query.toLowerCase()));
+    .filter((u) => (u.full_name + u.email + u.title + (u.college || '') + u.dept).toLowerCase().includes(query.toLowerCase()));
   const rows = list.slice((Math.min(page, Math.ceil(list.length / PAGE_SIZE) || 1) - 1) * PAGE_SIZE).slice(0, PAGE_SIZE);
 
   const filtered = (setter) => (value) => { setter(value); setPage(1); };
@@ -59,7 +60,7 @@ export default function ManageStaff({ embedded = false }) {
 
   const openEditor = (u) => {
     if (editing === u.id) { setEditing(null); setDraft(null); return; }
-    setEditing(u.id); setDraft({ title: u.title, dept: u.dept, bio: u.bio });
+    setEditing(u.id); setDraft({ title: u.title, college: u.college || '', dept: u.dept, bio: u.bio });
   };
   const saveProfile = (u) => run(() => adminApi.updateStaff(u.id, draft), 'Profile saved.', 'Could not save the profile.');
 
@@ -81,7 +82,10 @@ export default function ManageStaff({ embedded = false }) {
     const email = form.email.trim().toLowerCase();
     if (!form.name.trim() || !email.includes('@') || form.password.length < 6) return toast('Name, valid email and 6+ character password required.');
     const ok = await run(
-      () => adminApi.createUser({ full_name: form.name.trim(), email, password: form.password, role: 'staff', title: form.title.trim(), dept: form.dept.trim() }),
+      () => adminApi.createUser({
+        full_name: form.name.trim(), email, password: form.password, role: 'staff',
+        title: form.title.trim(), college: form.college.trim(), dept: form.dept.trim(),
+      }),
       'Staff member added.', 'Could not create the staff member.'
     );
     if (ok) { setForm(EMPTY_FORM); setAdding(false); setPage(1); }
@@ -104,8 +108,17 @@ export default function ManageStaff({ embedded = false }) {
             <input placeholder="Full name" maxLength={100} value={form.name} onChange={set('name')} />
             <input type="email" placeholder="Email" maxLength={150} value={form.email} onChange={set('email')} />
             <input type="password" placeholder="Password (6+ characters)" maxLength={72} autoComplete="new-password" value={form.password} onChange={set('password')} />
-            <input placeholder="Title (e.g. Faculty Adviser)" maxLength={100} value={form.title} onChange={set('title')} />
-            <input placeholder="Office / department" maxLength={100} value={form.dept} onChange={set('dept')} />
+            <input placeholder="Title (e.g. Associate Professor)" maxLength={100} value={form.title} onChange={set('title')} />
+            <select value={form.college} onChange={set('college')}>
+              <option value="">Select college / university office</option>
+              <optgroup label="Academic Colleges">
+                {WMSU_COLLEGES.map((c) => <option key={c.name} value={c.name}>{c.code} — {c.name}</option>)}
+              </optgroup>
+              <optgroup label="University Offices">
+                {WMSU_OFFICES.map((o) => <option key={o} value={o}>{o}</option>)}
+              </optgroup>
+            </select>
+            <input placeholder="Department / unit (e.g. Dept. of Computer Science)" maxLength={100} value={form.dept} onChange={set('dept')} />
             <button className="button button-primary" onClick={addStaff} disabled={busy}>Create staff</button>
             <button className="button" onClick={() => setAdding(false)}>Cancel</button>
           </div>
@@ -149,7 +162,17 @@ export default function ManageStaff({ embedded = false }) {
                 <Fragment key={u.id}>
                   <tr>
                     <td className="text-muted">{userCode({ id: u.id, role: 'staff' })}</td>
-                    <td><div className="person-cell"><Avatar name={u.full_name} small /> <span>{u.full_name}<span className="text-muted text-small" style={{ display: 'block', fontWeight: 400 }}>{u.title}</span></span></div></td>
+                    <td>
+                      <div className="person-cell">
+                        <Avatar name={u.full_name} small />
+                        <span>
+                          {u.full_name}
+                          <span className="text-muted text-small" style={{ display: 'block', fontWeight: 400 }}>
+                            {[u.title, formatOrigin(u.college, u.dept)].filter(Boolean).join(' · ')}
+                          </span>
+                        </span>
+                      </div>
+                    </td>
                     <td>{u.email}</td>
                     <td><div className="tag-list">{u.service_ids.map((i) => <span className="tag" key={i}>{serviceName(i)}</span>)}</div></td>
                     <td><span className={'status-dot ' + (u.is_active ? 'dot-active' : 'dot-inactive')}>{u.is_active ? 'Active' : 'Inactive'}</span></td>
@@ -160,7 +183,19 @@ export default function ManageStaff({ embedded = false }) {
                       <td colSpan="6">
                         <div className="form-row">
                           <div><label>Title</label><input maxLength={100} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></div>
-                          <div><label>Office / department</label><input maxLength={100} value={draft.dept} onChange={(e) => setDraft({ ...draft, dept: e.target.value })} /></div>
+                          <div>
+                            <label>College / university office</label>
+                            <select value={draft.college} onChange={(e) => setDraft({ ...draft, college: e.target.value })}>
+                              <option value="">Select college / office</option>
+                              <optgroup label="Academic Colleges">
+                                {WMSU_COLLEGES.map((c) => <option key={c.name} value={c.name}>{c.code} — {c.name}</option>)}
+                              </optgroup>
+                              <optgroup label="University Offices">
+                                {WMSU_OFFICES.map((o) => <option key={o} value={o}>{o}</option>)}
+                              </optgroup>
+                            </select>
+                          </div>
+                          <div><label>Department / unit</label><input maxLength={100} value={draft.dept} onChange={(e) => setDraft({ ...draft, dept: e.target.value })} /></div>
                         </div>
                         <label>Bio</label>
                         <textarea rows="2" maxLength={1000} value={draft.bio} onChange={(e) => setDraft({ ...draft, bio: e.target.value })} />

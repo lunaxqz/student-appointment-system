@@ -59,6 +59,9 @@ router.post(
         body('role').isIn(['student', 'staff']).withMessage('Role must be student or staff.'),
         body('student_id').if(body('role').equals('student')).isString().trim().isLength({ min: 1, max: 30 }).withMessage('Student ID is required (30 characters max).'),
         body('course').if(body('role').equals('student')).isString().trim().isLength({ min: 1, max: 100 }).withMessage('Course is required (100 characters max).'),
+        body('college').optional({ values: 'falsy' }).isString().trim().isLength({ max: 150 }).withMessage('College / office is limited to 150 characters.'),
+        body('dept').optional({ values: 'falsy' }).isString().trim().isLength({ max: 100 }).withMessage('Department is limited to 100 characters.'),
+        body('title').optional({ values: 'falsy' }).isString().trim().isLength({ max: 100 }).withMessage('Title is limited to 100 characters.'),
         otpRule,
     ]),
     register

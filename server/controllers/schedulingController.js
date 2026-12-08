@@ -51,20 +51,24 @@ async function listServices(req, res) {
 
 async function listFaculty(req, res) {
     const params = [];
-    let serviceFilter = '';
+    const filters = [];
     if (req.query.service) {
         params.push(Number(req.query.service));
-        serviceFilter = `AND EXISTS (SELECT 1 FROM staff_services x WHERE x.staff_id = u.user_id AND x.service_id = $${params.length})`;
+        filters.push(`AND EXISTS (SELECT 1 FROM staff_services x WHERE x.staff_id = u.user_id AND x.service_id = $${params.length})`);
+    }
+    if (req.query.college) {
+        params.push(String(req.query.college).trim());
+        filters.push(`AND u.college = $${params.length}`);
     }
     const { rows } = await pool.query(
-        `SELECT u.user_id, u.full_name, u.title, u.dept, u.bio,
+        `SELECT u.user_id, u.full_name, u.title, u.college, u.dept, u.bio,
                 COALESCE((SELECT array_agg(ss.service_id ORDER BY ss.service_id) FROM staff_services ss
                           JOIN services s ON s.service_id = ss.service_id AND s.is_active
                           WHERE ss.staff_id = u.user_id), '{}') AS service_ids,
                 COALESCE((SELECT array_agg(DISTINCT av.weekday ORDER BY av.weekday) FROM availability av
                           WHERE av.staff_id = u.user_id AND av.is_available), '{}') AS weekdays
          FROM users u
-         WHERE u.role = 'staff' AND u.is_active ${serviceFilter}
+         WHERE u.role = 'staff' AND u.is_active ${filters.join(' ')}
          ORDER BY u.full_name`,
         params
     );
@@ -90,7 +94,10 @@ async function listFaculty(req, res) {
             const open = day.slots.find((s) => !s.busy);
             if (open) { next = { date: day.date, time: open.time }; break; }
         }
-        return { id: r.user_id, name: r.full_name, title: r.title, dept: r.dept, bio: r.bio, service_ids: r.service_ids, weekdays: r.weekdays, next_open: next };
+        return {
+            id: r.user_id, name: r.full_name, title: r.title, college: r.college, dept: r.dept, bio: r.bio,
+            service_ids: r.service_ids, weekdays: r.weekdays, next_open: next,
+        };
     });
     res.json({ items });
 }

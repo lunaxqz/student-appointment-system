@@ -66,6 +66,9 @@ async function register(req, res) {
     const isStudent = role === 'student';
     const student_id = isStudent ? String(req.body.student_id).trim() : null;
     const course = isStudent ? String(req.body.course).trim() : null;
+    const college = req.body.college ? String(req.body.college).trim() : '';
+    const dept = !isStudent && req.body.dept ? String(req.body.dept).trim() : '';
+    const title = !isStudent && req.body.title ? String(req.body.title).trim() : '';
 
     await verifyAndConsumeOtp(email, 'signup', otp);
 
@@ -73,9 +76,10 @@ async function register(req, res) {
 
     try {
         const { rows } = await pool.query(
-            `INSERT INTO users (full_name, email, password_hash, role, student_id, course) VALUES ($1, $2, $3, $4, $5, $6)
+            `INSERT INTO users (full_name, email, password_hash, role, student_id, course, college, dept, title)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              RETURNING user_id, full_name, email, role`,
-            [full_name.trim(), email, password_hash, role, student_id, course]
+            [full_name.trim(), email, password_hash, role, student_id, course, college, dept, title]
         );
         res.status(201).json({ token: sign({ sub: rows[0].user_id, role: rows[0].role }), user: publicUser(rows[0]) });
     } catch (err) {

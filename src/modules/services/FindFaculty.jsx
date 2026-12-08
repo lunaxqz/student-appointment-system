@@ -6,12 +6,14 @@ import LoadState from '../../components/LoadState.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { catalogApi } from '../../lib/endpoints.js';
 import { DAYS, f12, ymd } from '../../lib/utils.js';
+import { collegeCode, WMSU_COLLEGES, WMSU_OFFICES } from '../../lib/wmsuCatalog.js';
 import { dayLabel } from '../appointments/logic.js';
 
 export default function FindFaculty({ setPre }) {
   const { go } = useApp();
   const { data, loading, error, reload } = useLoad((signal) => Promise.all([catalogApi.faculty({}, signal), catalogApi.services(signal)]), []);
   const [query, setQuery] = useState('');
+  const [college, setCollege] = useState('');
   const [service, setService] = useState('');
   const [availability, setAvailability] = useState('');
   const [openProfile, setOpenProfile] = useState('');
@@ -23,33 +25,60 @@ export default function FindFaculty({ setPre }) {
   const weekFromNow = new Date();
   weekFromNow.setDate(weekFromNow.getDate() + 7);
 
+  const presentOrigins = new Set(faculty.map((u) => u.college).filter(Boolean));
+  const collegeOptions = WMSU_COLLEGES.filter((c) => presentOrigins.has(c.name));
+  const officeOptions = WMSU_OFFICES.filter((o) => presentOrigins.has(o));
+  const otherOrigins = [...presentOrigins]
+    .filter((name) => !WMSU_COLLEGES.some((c) => c.name === name) && !WMSU_OFFICES.includes(name))
+    .sort();
+
   const list = faculty
     .map((user) => ({ user, serviceIds: user.service_ids, next: user.next_open }))
     .filter(({ user, serviceIds, next }) => {
-      const text = (user.name + user.title + user.dept + serviceIds.map(serviceName).join(' ')).toLowerCase();
+      const code = collegeCode(user.college);
+      const text = [user.name, user.title, user.college, code, user.dept, serviceIds.map(serviceName).join(' ')].join(' ').toLowerCase();
       if (!text.includes(query.toLowerCase())) return false;
+      if (college && user.college !== college) return false;
       if (service && !serviceIds.includes(Number(service))) return false;
       if (availability === 'week' && !(next && next.date <= ymd(weekFromNow))) return false;
       return true;
     })
     .sort((a, b) => (a.next ? a.next.date + a.next.time : '9').localeCompare(b.next ? b.next.date + b.next.time : '9'));
 
-  const clearFilters = () => { setQuery(''); setService(''); setAvailability(''); };
+  const clearFilters = () => { setQuery(''); setCollege(''); setService(''); setAvailability(''); };
 
   return (
     <>
       <div className="page-header">
         <div>
           <h1>Find Faculty</h1>
-          <p className="page-subtitle">Find the right faculty member for your academic needs.</p>
+          <p className="page-subtitle">Find the right faculty member or campus office for your academic needs.</p>
         </div>
       </div>
 
       <div className="toolbar card">
         <div className="search-field">
           <Icon name="search" size={18} />
-          <input placeholder="Search by name or service…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input placeholder="Search by name, college, department, or service…" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
+        <select value={college} onChange={(e) => setCollege(e.target.value)}>
+          <option value="">All colleges & offices</option>
+          {collegeOptions.length > 0 && (
+            <optgroup label="Academic Colleges">
+              {collegeOptions.map((c) => <option key={c.name} value={c.name}>{c.code} — {c.name}</option>)}
+            </optgroup>
+          )}
+          {officeOptions.length > 0 && (
+            <optgroup label="University Offices">
+              {officeOptions.map((o) => <option key={o} value={o}>{o}</option>)}
+            </optgroup>
+          )}
+          {otherOrigins.length > 0 && (
+            <optgroup label="Other Units">
+              {otherOrigins.map((o) => <option key={o} value={o}>{o}</option>)}
+            </optgroup>
+          )}
+        </select>
         <select value={service} onChange={(e) => setService(e.target.value)}>
           <option value="">All services</option>
           {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -69,6 +98,7 @@ export default function FindFaculty({ setPre }) {
       <div className="faculty-grid">
         {list.map(({ user, serviceIds, next }) => {
           const days = user.weekdays.map((w) => DAYS[w]);
+          const code = collegeCode(user.college);
           return (
             <div className="card faculty-card" key={user.id}>
               <div className="faculty-head">
@@ -76,6 +106,14 @@ export default function FindFaculty({ setPre }) {
                 <div>
                   <b>{user.name}</b>
                   <div className="text-muted text-small">{user.title || 'Faculty'}</div>
+                  {(user.college || user.dept) && (
+                    <div className="faculty-origin">
+                      {user.college && <span className="college-badge">{code ? `${code} · ` : ''}{user.college}</span>}
+                      {user.dept && user.dept !== user.college && (
+                        <span className="text-muted text-small">{user.dept}</span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
               <p className="text-small">{user.bio || 'Provides student-centered guidance through individual appointments.'}</p>
@@ -83,7 +121,8 @@ export default function FindFaculty({ setPre }) {
 
               {openProfile === user.id && (
                 <div className="profile-details text-small">
-                  <div><b>Office:</b> {user.dept || '—'}</div>
+                  <div><b>College / Office:</b> {user.college || '—'}</div>
+                  <div><b>Department / Unit:</b> {user.dept || '—'}</div>
                   <div><b>Available on:</b> {days.join(', ') || 'No schedule yet'}</div>
                 </div>
               )}

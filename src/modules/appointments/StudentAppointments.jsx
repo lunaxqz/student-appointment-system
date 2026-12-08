@@ -100,7 +100,17 @@ export default function StudentAppointments({ mode }) {
               {rows.map((a) => {
                 return (
                   <tr key={a.id}>
-                    <td><div className="person-cell"><Avatar name={a.staff.name} small /> {a.staff.name}</div></td>
+                    <td>
+                      <div className="person-cell">
+                        <Avatar name={a.staff.name} small />
+                        <div>
+                          <div>{a.staff.name}</div>
+                          {(a.staff.college || a.staff.dept) && (
+                            <div className="text-muted text-small">{a.staff.college || a.staff.dept}</div>
+                          )}
+                        </div>
+                      </div>
+                    </td>
                     <td>{a.service.name}</td>
                     <td><b>{fullDate(a.date)}</b><div className="text-muted text-small">{f12(a.time)}</div></td>
                     <td><StatusPill status={a.status} /></td>

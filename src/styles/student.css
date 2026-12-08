@@ -89,6 +89,26 @@
   border-radius: 99px;
 }
 
+.faculty-origin {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin-top: 5px;
+}
+
+.college-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-primary-dark);
+  background: var(--color-primary-light);
+  border: 1px solid rgba(185, 28, 28, 0.16);
+  border-radius: 99px;
+}
+
 .status-pill::before {
   content: '';
   width: 6px;

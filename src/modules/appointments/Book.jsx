@@ -9,6 +9,7 @@ import useLoad from '../../lib/useLoad.js';
 import { appointmentApi, catalogApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
 import { f12 } from '../../lib/utils.js';
+import { collegeCode, formatOrigin } from '../../lib/wmsuCatalog.js';
 import { dayLabel, longDate } from './logic.js';
 
 const STEPS = ['Select service', 'Select faculty', 'Date & time', 'Confirm details'];
@@ -29,6 +30,7 @@ function BookingWizard({ pre, services, faculty }) {
   const [step, setStep] = useState(preService ? 3 : 1);
   const [serviceId, setServiceId] = useState(preService || '');
   const [staffId, setStaffId] = useState(preService ? pre : '');
+  const [collegeFilter, setCollegeFilter] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [reason, setReason] = useState('');
@@ -36,7 +38,9 @@ function BookingWizard({ pre, services, faculty }) {
   const [submitting, setSubmitting] = useState(false);
 
   const facultyFor = (sid) => faculty.filter((f) => f.service_ids.includes(sid));
-  const staffName = faculty.find((f) => f.id === staffId)?.name || '';
+  const selectedStaff = faculty.find((f) => f.id === staffId);
+  const staffName = selectedStaff?.name || '';
+  const staffOrigin = selectedStaff ? formatOrigin(selectedStaff.college, selectedStaff.dept) : '';
   const serviceName = services.find((x) => x.id === serviceId)?.name || '';
 
   // Open times come from the server (it knows what is already booked). Loaded once the faculty member is chosen.
@@ -44,7 +48,7 @@ function BookingWizard({ pre, services, faculty }) {
   const slotDays = slotData.data || [];
   const slotsOn = (d) => slotDays.find((x) => x.date === d)?.slots || [];
 
-  const pickService = (id) => { if (id !== serviceId) { setServiceId(id); setStaffId(''); setDate(''); setTime(''); } };
+  const pickService = (id) => { if (id !== serviceId) { setServiceId(id); setStaffId(''); setCollegeFilter(''); setDate(''); setTime(''); } };
   const pickStaff = (id) => { if (id !== staffId) { setStaffId(id); setDate(''); setTime(''); } };
   const pickDate = (d) => { setDate(d); setTime(''); };
 
@@ -139,28 +143,51 @@ function BookingWizard({ pre, services, faculty }) {
           </>
         )}
 
-        {step === 2 && (
-          <>
-            <h2>Choose a faculty member</h2>
-            <p className="text-muted">These faculty members offer {serviceName}.</p>
-            <div className="choice-list">
-              {facultyFor(serviceId).map((u) => {
-                const next = u.next_open;
-                return (
-                  <button key={u.id} className={'choice' + (staffId === u.id ? ' selected' : '')} onClick={() => pickStaff(u.id)}>
-                    <Avatar name={u.name} />
-                    <span className="choice-main">
-                      <b>{u.name}</b>
-                      <span className="text-muted text-small">{u.title || 'Faculty'}</span>
-                      <span className="choice-meta"><Icon name="clock" size={14} /> Next: {next ? dayLabel(next.date) + ', ' + f12(next.time) : 'no open slots'}</span>
-                    </span>
-                    <span className="radio">{staffId === u.id && <Icon name="check" size={14} />}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        )}
+        {step === 2 && (() => {
+          const allMatching = facultyFor(serviceId);
+          const colleges = [...new Set(allMatching.map((u) => u.college).filter(Boolean))].sort();
+          const filteredFaculty = collegeFilter ? allMatching.filter((u) => u.college === collegeFilter) : allMatching;
+          return (
+            <>
+              <h2>Choose a faculty member</h2>
+              <p className="text-muted">These faculty members offer {serviceName}.</p>
+              {colleges.length > 1 && (
+                <div className="form-row" style={{ marginBottom: 14 }}>
+                  <select value={collegeFilter} onChange={(e) => setCollegeFilter(e.target.value)}>
+                    <option value="">All colleges & offices ({allMatching.length})</option>
+                    {colleges.map((c) => {
+                      const code = collegeCode(c);
+                      return <option key={c} value={c}>{code ? `${code} — ` : ''}{c}</option>;
+                    })}
+                  </select>
+                </div>
+              )}
+              <div className="choice-list">
+                {filteredFaculty.map((u) => {
+                  const next = u.next_open;
+                  const code = collegeCode(u.college);
+                  const origin = formatOrigin(u.college, u.dept);
+                  return (
+                    <button key={u.id} className={'choice' + (staffId === u.id ? ' selected' : '')} onClick={() => pickStaff(u.id)}>
+                      <Avatar name={u.name} />
+                      <span className="choice-main">
+                        <b>{u.name}</b>
+                        <span className="text-muted text-small">{u.title || 'Faculty'}</span>
+                        {origin && (
+                          <span className="college-badge" style={{ marginTop: 4 }}>
+                            {code ? `${code} · ` : ''}{origin}
+                          </span>
+                        )}
+                        <span className="choice-meta"><Icon name="clock" size={14} /> Next: {next ? dayLabel(next.date) + ', ' + f12(next.time) : 'no open slots'}</span>
+                      </span>
+                      <span className="radio">{staffId === u.id && <Icon name="check" size={14} />}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          );
+        })()}
 
         {step === 3 && (
           <>
@@ -209,7 +236,14 @@ function BookingWizard({ pre, services, faculty }) {
             <div className="review-layout">
               <div className="review-card">
                 <div className="review-row"><span className="choice-icon"><Icon name="book" /></span><div><div className="text-muted text-small">Service</div><b>{serviceName}</b></div></div>
-                <div className="review-row"><span className="choice-icon"><Icon name="userPlus" /></span><div><div className="text-muted text-small">Faculty member</div><b>{staffName}</b></div></div>
+                <div className="review-row">
+                  <span className="choice-icon"><Icon name="userPlus" /></span>
+                  <div>
+                    <div className="text-muted text-small">Faculty member</div>
+                    <b>{staffName}</b>
+                    {staffOrigin && <div className="text-muted text-small">{staffOrigin}</div>}
+                  </div>
+                </div>
                 <div className="review-row"><span className="choice-icon"><Icon name="calendar" /></span><div><div className="text-muted text-small">Date & time</div><b>{longDate(date)} · {f12(time)}</b></div></div>
               </div>
               <div>

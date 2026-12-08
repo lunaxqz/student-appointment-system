@@ -19,6 +19,9 @@ CREATE TABLE users (
     student_id VARCHAR(30) UNIQUE,
     course VARCHAR(100),
 
+    -- academic college or university office of origin (students & faculty/staff)
+    college VARCHAR(150) NOT NULL DEFAULT '',
+
     -- faculty / staff profile (shown on Find Faculty)
     title VARCHAR(100) NOT NULL DEFAULT '',
     dept VARCHAR(100) NOT NULL DEFAULT '',

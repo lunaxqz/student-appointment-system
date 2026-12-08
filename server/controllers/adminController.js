@@ -20,12 +20,16 @@ function pagination(query) {
     return { page, pageSize, offset: (page - 1) * pageSize };
 }
 
-const toUser = (r) => ({ id: r.user_id, full_name: r.full_name, email: r.email, role: r.role, is_active: r.is_active, created_at: r.created_at });
+const toUser = (r) => ({
+    id: r.user_id, full_name: r.full_name, email: r.email, role: r.role,
+    college: r.college || '', dept: r.dept || '', course: r.course || '',
+    is_active: r.is_active, created_at: r.created_at,
+});
 
 const APPOINTMENT_SELECT = `
     SELECT a.appointment_id, a.status, a.reason, a.appointment_date, a.created_at,
            s.user_id AS student_id, s.full_name AS student_name,
-           f.user_id AS staff_id,   f.full_name AS staff_name,
+           f.user_id AS staff_id,   f.full_name AS staff_name, f.college AS staff_college, f.dept AS staff_dept,
            sv.service_id, sv.service_name
     FROM appointments a
     JOIN users s         ON s.user_id = a.student_id
@@ -41,7 +45,7 @@ const toAppointment = (r) => ({
     date: r.appointment_date,
     created_at: r.created_at,
     student: { id: r.student_id, name: r.student_name },
-    staff: { id: r.staff_id, name: r.staff_name },
+    staff: { id: r.staff_id, name: r.staff_name, college: r.staff_college || '', dept: r.staff_dept || '' },
     service: { id: r.service_id, name: r.service_name },
 });
 
@@ -89,7 +93,7 @@ async function listUsers(req, res) {
     const [count, list] = await Promise.all([
         pool.query(`SELECT COUNT(*)::int AS total FROM users ${clause}`, params),
         pool.query(
-            `SELECT user_id, full_name, email, role, is_active, created_at FROM users ${clause}
+            `SELECT user_id, full_name, email, role, college, dept, course, is_active, created_at FROM users ${clause}
              ORDER BY created_at DESC, user_id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
             [...params, pageSize, offset]
         ),
@@ -99,13 +103,14 @@ async function listUsers(req, res) {
 }
 
 async function createUser(req, res) {
-    const { full_name, email, password, role, title, dept } = req.body;
+    const { full_name, email, password, role, title, college, dept } = req.body;
     const password_hash = await bcrypt.hash(password, 10);
     try {
         const { rows } = await pool.query(
-            `INSERT INTO users (full_name, email, password_hash, role, title, dept) VALUES ($1, $2, $3, $4, COALESCE($5, ''), COALESCE($6, ''))
-             RETURNING user_id, full_name, email, role, is_active, created_at`,
-            [full_name.trim(), email.trim().toLowerCase(), password_hash, role, title ?? null, dept ?? null]
+            `INSERT INTO users (full_name, email, password_hash, role, title, college, dept)
+             VALUES ($1, $2, $3, $4, COALESCE($5, ''), COALESCE($6, ''), COALESCE($7, ''))
+             RETURNING user_id, full_name, email, role, college, dept, course, is_active, created_at`,
+            [full_name.trim(), email.trim().toLowerCase(), password_hash, role, title ?? null, college ?? null, dept ?? null]
         );
         res.status(201).json({ user: toUser(rows[0]) });
     } catch (err) {

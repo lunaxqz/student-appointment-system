@@ -6,11 +6,12 @@ import Pager from '../../components/Pager.jsx';
 import LoadState from '../../components/LoadState.jsx';
 import { adminApi } from '../../lib/endpoints.js';
 import { errorMessage, isCanceled } from '../../lib/api.js';
+import { WMSU_COLLEGES, WMSU_OFFICES } from '../../lib/wmsuCatalog.js';
 import { userCode } from './userCode.js';
 
 const PAGE_SIZE = 10;
 const ROLE_LABEL = { student: 'Student', staff: 'Faculty', admin: 'Admin' };
-const EMPTY_FORM = { name: '', email: '', password: '', role: 'student' };
+const EMPTY_FORM = { name: '', email: '', password: '', role: 'student', college: '' };
 
 // Every list, search, create and change below goes to /api/admin/users and is saved in PostgreSQL.
 // The server decides who may do what (admin only); hiding buttons here is just convenience.
@@ -66,7 +67,7 @@ export default function Users() {
     if (!full_name || !email.includes('@') || form.password.length < 6) return setFormError('Name, valid email and 6+ character password required.');
     setSaving(true); setFormError('');
     try {
-      await adminApi.createUser({ full_name, email, password: form.password, role: form.role });
+      await adminApi.createUser({ full_name, email, password: form.password, role: form.role, college: form.college });
       setForm(EMPTY_FORM); setAdding(false); setPage(1); refresh(); toast('User added.');
     } catch (err) {
       setFormError(errorMessage(err, 'Could not create the user.'));
@@ -121,6 +122,19 @@ export default function Users() {
             <input type="email" placeholder="Email" maxLength={150} value={form.email} onChange={set('email')} />
             <input type="password" placeholder="Password (6+ characters)" maxLength={72} autoComplete="new-password" value={form.password} onChange={set('password')} />
             <select value={form.role} onChange={set('role')}><option value="student">Student</option><option value="staff">Faculty</option><option value="admin">Admin</option></select>
+            {form.role !== 'admin' && (
+              <select value={form.college} onChange={set('college')}>
+                <option value="">Select college / office (optional)</option>
+                <optgroup label="Academic Colleges">
+                  {WMSU_COLLEGES.map((c) => <option key={c.name} value={c.name}>{c.code} — {c.name}</option>)}
+                </optgroup>
+                {form.role === 'staff' && (
+                  <optgroup label="University Offices">
+                    {WMSU_OFFICES.map((o) => <option key={o} value={o}>{o}</option>)}
+                  </optgroup>
+                )}
+              </select>
+            )}
             <button className="button button-primary" onClick={addUser} disabled={saving}>{saving ? 'Creating…' : 'Create user'}</button>
             <button className="button" onClick={() => { setAdding(false); setFormError(''); }} disabled={saving}>Cancel</button>
           </div>

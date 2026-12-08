@@ -17,8 +17,8 @@ const TRANSITIONS = {
 const select = () => `
     SELECT a.appointment_id, a.status, a.reason, a.created_at,
            ${sqlLocalDate('a.appointment_date')} AS date, ${sqlLocalTime('a.appointment_date')} AS time,
-           s.user_id AS student_id, s.full_name AS student_name,
-           f.user_id AS staff_id,   f.full_name AS staff_name,
+           s.user_id AS student_id, s.full_name AS student_name, s.college AS student_college, s.course AS student_course,
+           f.user_id AS staff_id,   f.full_name AS staff_name, f.college AS staff_college, f.dept AS staff_dept,
            sv.service_id, sv.service_name
     FROM appointments a
     JOIN users s         ON s.user_id = a.student_id
@@ -34,8 +34,8 @@ const toAppointment = (r, history = []) => ({
     date: r.date,   // campus-local 'YYYY-MM-DD'
     time: r.time,   // campus-local 'HH:MM'
     created_at: r.created_at,
-    student: { id: r.student_id, name: r.student_name },
-    staff: { id: r.staff_id, name: r.staff_name },
+    student: { id: r.student_id, name: r.student_name, college: r.student_college || '', course: r.student_course || '' },
+    staff: { id: r.staff_id, name: r.staff_name, college: r.staff_college || '', dept: r.staff_dept || '' },
     service: { id: r.service_id, name: r.service_name },
     history,
 });

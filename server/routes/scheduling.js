@@ -15,6 +15,7 @@ router.get('/services', authenticate, c.listServices);
 
 router.get('/faculty', authenticate, validate([
     query('service').optional().isInt({ min: 1 }).withMessage('Invalid service.'),
+    query('college').optional().isString().trim().isLength({ max: 150 }).withMessage('Invalid college filter.'),
 ]), c.listFaculty);
 
 router.get('/faculty/:id/slots', authenticate, validate([

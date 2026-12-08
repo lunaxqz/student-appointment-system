@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Field } from '../../components/ui.jsx';
 import { authApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
+import { WMSU_COLLEGES, WMSU_OFFICES, coursesForCollege } from '../../lib/wmsuCatalog.js';
 import './Auth.css';
 
 const SIGNUP_STEPS = ['About you', 'Contact & info', 'Security', 'Verify email'];
@@ -22,7 +23,11 @@ export default function Auth({ onSignedIn, onBack, initialMode = 'in' }) {
     middleName: '',
     email: '',
     studentId: '',
+    college: '',
     course: '',
+    customCourse: '',
+    dept: '',
+    title: '',
     password: '',
     confirmPassword: '',
     otp: '',
@@ -67,8 +72,14 @@ export default function Auth({ onSignedIn, onBack, initialMode = 'in' }) {
         setErr('Use your @wmsu.edu.ph email address.');
         return false;
       }
-      if (f.role === 'student' && (!f.studentId.trim() || !f.course.trim())) {
-        setErr('Enter your student ID and course.');
+      if (f.role === 'student') {
+        const chosenCourse = f.course === '__other__' ? f.customCourse.trim() : f.course.trim();
+        if (!f.studentId.trim() || !f.college.trim() || !chosenCourse) {
+          setErr('Enter your student ID, college, and course.');
+          return false;
+        }
+      } else if (f.role === 'staff' && !f.college.trim()) {
+        setErr('Select your college or university office.');
         return false;
       }
       return true;
@@ -206,7 +217,8 @@ export default function Auth({ onSignedIn, onBack, initialMode = 'in' }) {
     const firstName = f.firstName.trim();
     const middleName = f.middleName.trim();
     const studentId = f.studentId.trim();
-    const course = f.course.trim();
+    const course = f.course === '__other__' ? f.customCourse.trim() : f.course.trim();
+    const college = f.college.trim();
 
     setBusy(true);
     try {
@@ -215,11 +227,15 @@ export default function Auth({ onSignedIn, onBack, initialMode = 'in' }) {
         email,
         password: f.password,
         role: f.role,
+        college,
         otp: f.otp,
       };
       if (f.role === 'student') {
         body.student_id = studentId;
         body.course = course;
+      } else {
+        if (f.dept.trim()) body.dept = f.dept.trim();
+        if (f.title.trim()) body.title = f.title.trim();
       }
       const { token, user } = await authApi.register(body);
       onSignedIn(token, user);
@@ -296,11 +312,67 @@ export default function Auth({ onSignedIn, onBack, initialMode = 'in' }) {
                 <Field l="WMSU Email">
                   <input type="email" placeholder="you@wmsu.edu.ph" value={f.email} onChange={set('email')} />
                 </Field>
-                {f.role === 'student' && (
-                  <div className="auth-student-grid">
-                    <Field l="Student ID"><input placeholder="e.g. 2023-01234" value={f.studentId} onChange={set('studentId')} /></Field>
-                    <Field l="Course"><input placeholder="e.g. BS Computer Science" value={f.course} onChange={set('course')} /></Field>
-                  </div>
+                {f.role === 'student' ? (
+                  <>
+                    <div className="auth-student-grid">
+                      <Field l="Student ID"><input placeholder="e.g. 2023-01234" value={f.studentId} onChange={set('studentId')} /></Field>
+                      <Field l="College">
+                        <select
+                          value={f.college}
+                          onChange={(e) => setF({ ...f, college: e.target.value, course: '', customCourse: '' })}
+                        >
+                          <option value="">Select your college</option>
+                          {WMSU_COLLEGES.map((c) => (
+                            <option key={c.name} value={c.name}>{c.code} — {c.name}</option>
+                          ))}
+                        </select>
+                      </Field>
+                    </div>
+                    <Field l="Course / Program">
+                      <select
+                        value={f.course}
+                        disabled={!f.college}
+                        onChange={(e) => setF({ ...f, course: e.target.value, customCourse: '' })}
+                      >
+                        <option value="">{f.college ? 'Select your course' : 'Select your college first'}</option>
+                        {coursesForCollege(f.college).map((program) => (
+                          <option key={program} value={program}>{program}</option>
+                        ))}
+                        {f.college && <option value="__other__">Other / Not listed</option>}
+                      </select>
+                    </Field>
+                    {f.course === '__other__' && (
+                      <Field l="Specify your course">
+                        <input placeholder="Enter your exact course name" value={f.customCourse} onChange={set('customCourse')} />
+                      </Field>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Field l="College or University Office">
+                      <select value={f.college} onChange={set('college')}>
+                        <option value="">Select your college or office</option>
+                        <optgroup label="Academic Colleges">
+                          {WMSU_COLLEGES.map((c) => (
+                            <option key={c.name} value={c.name}>{c.code} — {c.name}</option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="University Offices">
+                          {WMSU_OFFICES.map((o) => (
+                            <option key={o} value={o}>{o}</option>
+                          ))}
+                        </optgroup>
+                      </select>
+                    </Field>
+                    <div className="auth-student-grid">
+                      <Field l="Department / Unit (optional)">
+                        <input placeholder="e.g. Dept. of Computer Science" value={f.dept} onChange={set('dept')} />
+                      </Field>
+                      <Field l="Academic Title / Position (optional)">
+                        <input placeholder="e.g. Associate Professor" value={f.title} onChange={set('title')} />
+                      </Field>
+                    </div>
+                  </>
                 )}
               </div>
             )}

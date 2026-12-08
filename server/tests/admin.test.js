@@ -84,7 +84,7 @@ test('user list passes search text as a parameter, never inside the SQL', async 
     const evil = "x'; DROP TABLE users; --";
     const db = mockDb([
         [/SELECT COUNT\(\*\)::int AS total FROM users/, { rows: [{ total: 0 }] }],
-        [/SELECT user_id, full_name, email, role, is_active, created_at FROM users/, { rows: [] }],
+        [/SELECT user_id, full_name, email, role, college, dept, course, is_active, created_at FROM users/, { rows: [] }],
     ]);
     const res = await api.call('GET', '/api/admin/users?q=' + encodeURIComponent(evil) + '&role=staff&status=active&page=2&pageSize=5', { token: ADMIN });
     assert.equal(res.status, 200);
