@@ -4,6 +4,7 @@ import Icon from '../../components/Icons.jsx';
 import Avatar from '../../components/Avatar.jsx';
 import StatusPill from '../../components/StatusPill.jsx';
 import LoadState from '../../components/LoadState.jsx';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
 import Calendar from './Calendar.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { appointmentApi, catalogApi } from '../../lib/endpoints.js';
@@ -45,6 +46,7 @@ function BookingWizard({ pre, services, faculty }) {
   const [reason, setReason] = useState('');
   const [booked, setBooked] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const facultyFor = (sid) => faculty.filter((f) => f.service_ids.includes(sid));
   const selectedStaff = faculty.find((f) => f.id === staffId);
@@ -65,8 +67,10 @@ function BookingWizard({ pre, services, faculty }) {
     setSubmitting(true);
     try {
       setBooked(await appointmentApi.book({ staff_id: staffId, service_id: serviceId, date, time, reason: reason.trim() }));
+      setConfirmOpen(false);
     } catch (err) {
       toast(errorMessage(err, 'Could not submit the request.'));
+      setConfirmOpen(false);
       setTime(''); setStep(3); slotData.reload(); // the slot may have just been taken: show fresh times
     } finally {
       setSubmitting(false);
@@ -268,9 +272,26 @@ function BookingWizard({ pre, services, faculty }) {
           <button className="button" onClick={() => (step === 1 ? go('dashboard') : setStep(step - 1))}>{step === 1 ? 'Cancel' : 'Back'}</button>
           {step < 4
             ? <button className="button button-primary" disabled={!canContinue} onClick={() => setStep(step + 1)}>Continue <Icon name="arrow" size={16} /></button>
-            : <button className="button button-primary" disabled={submitting} onClick={submit}>{submitting ? 'Submitting…' : 'Submit appointment request'} <Icon name="arrow" size={16} /></button>}
+            : <button className="button button-primary" disabled={submitting} onClick={() => setConfirmOpen(true)}>{submitting ? 'Submitting…' : 'Submit appointment request'} <Icon name="arrow" size={16} /></button>}
         </div>
       </div>
+
+      {confirmOpen && (
+        <ConfirmModal
+          title="Submit appointment request?"
+          message="Your request will be sent to the faculty member for approval."
+          details={[
+            { label: 'Service', value: serviceName },
+            { label: 'Faculty', value: staffName },
+            ...(staffOrigin ? [{ label: 'College / Office', value: staffOrigin }] : []),
+            { label: 'Date & time', value: `${longDate(date)} · ${f12(time)}` },
+          ]}
+          confirmLabel="Yes, submit request"
+          busy={submitting}
+          onCancel={() => setConfirmOpen(false)}
+          onConfirm={submit}
+        />
+      )}
     </>
   );
 }

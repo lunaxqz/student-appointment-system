@@ -4,6 +4,7 @@ import Icon from '../../components/Icons.jsx';
 import Avatar from '../../components/Avatar.jsx';
 import Pager from '../../components/Pager.jsx';
 import LoadState from '../../components/LoadState.jsx';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
 import { adminApi } from '../../lib/endpoints.js';
 import { errorMessage, isCanceled } from '../../lib/api.js';
 import { WMSU_COLLEGES, WMSU_OFFICES } from '../../lib/wmsuCatalog.js';
@@ -32,6 +33,7 @@ export default function Users() {
   const [saving, setSaving] = useState(false);
   const [menuFor, setMenuFor] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const [confirmAction, setConfirmAction] = useState(null); // { type: 'delete' | 'change', user, changes?, done?, title, message, confirmLabel, danger }
   const refresh = useCallback(() => setAttempt((n) => n + 1), []);
 
   // Wait for a pause in typing before asking the server, and start again from page 1.
@@ -78,10 +80,10 @@ export default function Users() {
 
   // Role change or activate/deactivate. The server only accepts { role } and/or { is_active }.
   const changeUser = async (u, changes, done) => {
-    setMenuFor(null); setBusyId(u.id);
+    setBusyId(u.id);
     try {
       await adminApi.updateUser(u.id, changes);
-      toast(done); refresh();
+      toast(done); setConfirmAction(null); refresh();
     } catch (err) {
       toast(errorMessage(err, 'Could not update the user.'));
     } finally {
@@ -90,15 +92,14 @@ export default function Users() {
   };
 
   const removeUser = async (u) => {
-    setMenuFor(null);
-    if (!window.confirm('Delete ' + u.full_name + '? This cannot be undone.')) return;
     setBusyId(u.id);
     try {
       await adminApi.deleteUser(u.id);
-      toast('User deleted.'); refresh();
+      toast('User deleted.'); setConfirmAction(null); refresh();
     } catch (err) {
       // For example 409: users who appear in appointment records can only be deactivated.
       toast(errorMessage(err, 'Could not delete the user.'));
+      setConfirmAction(null);
     } finally {
       setBusyId(null);
     }
@@ -181,10 +182,41 @@ export default function Users() {
                                 <button className="user-menu-backdrop" aria-label="Close menu" onClick={() => setMenuFor(null)} />
                                 <div className="row-menu">
                                   {Object.keys(ROLE_LABEL).filter((r) => r !== u.role).map((r) => (
-                                    <button key={r} onClick={() => changeUser(u, { role: r }, u.full_name + ' is now ' + ROLE_LABEL[r] + '.')}>Make {ROLE_LABEL[r]}</button>
+                                    <button key={r} onClick={() => {
+                                      setMenuFor(null);
+                                      setConfirmAction({
+                                        type: 'change', user: u, changes: { role: r },
+                                        done: u.full_name + ' is now ' + ROLE_LABEL[r] + '.',
+                                        title: `Change role to ${ROLE_LABEL[r]}?`,
+                                        message: `${u.full_name} will immediately receive ${ROLE_LABEL[r]} permissions.`,
+                                        confirmLabel: `Yes, make ${ROLE_LABEL[r]}`,
+                                        danger: false,
+                                      });
+                                    }}>Make {ROLE_LABEL[r]}</button>
                                   ))}
-                                  <button onClick={() => changeUser(u, { is_active: !u.is_active }, u.full_name + (u.is_active ? ' was deactivated.' : ' was activated.'))}>{u.is_active ? 'Deactivate' : 'Activate'}</button>
-                                  <button className="danger" onClick={() => removeUser(u)}>Delete</button>
+                                  <button onClick={() => {
+                                    setMenuFor(null);
+                                    setConfirmAction({
+                                      type: 'change', user: u, changes: { is_active: !u.is_active },
+                                      done: u.full_name + (u.is_active ? ' was deactivated.' : ' was activated.'),
+                                      title: u.is_active ? 'Deactivate this account?' : 'Reactivate this account?',
+                                      message: u.is_active
+                                        ? `${u.full_name} will no longer be able to sign in until reactivated.`
+                                        : `${u.full_name} will be able to sign in and use the portal again.`,
+                                      confirmLabel: u.is_active ? 'Yes, deactivate' : 'Yes, activate',
+                                      danger: u.is_active,
+                                    });
+                                  }}>{u.is_active ? 'Deactivate' : 'Activate'}</button>
+                                  <button className="danger" onClick={() => {
+                                    setMenuFor(null);
+                                    setConfirmAction({
+                                      type: 'delete', user: u,
+                                      title: 'Delete this account permanently?',
+                                      message: 'This action cannot be undone. Accounts with appointment history must be deactivated instead.',
+                                      confirmLabel: 'Yes, delete permanently',
+                                      danger: true,
+                                    });
+                                  }}>Delete</button>
                                 </div>
                               </>
                             )}
@@ -202,6 +234,26 @@ export default function Users() {
           </>
         )}
       </div>
+
+      {confirmAction && (
+        <ConfirmModal
+          title={confirmAction.title}
+          message={confirmAction.message}
+          details={[
+            { label: 'User', value: confirmAction.user.full_name },
+            { label: 'Email', value: confirmAction.user.email },
+          ]}
+          confirmLabel={confirmAction.confirmLabel}
+          danger={confirmAction.danger}
+          busy={busyId === confirmAction.user.id}
+          onCancel={() => setConfirmAction(null)}
+          onConfirm={() => (
+            confirmAction.type === 'delete'
+              ? removeUser(confirmAction.user)
+              : changeUser(confirmAction.user, confirmAction.changes, confirmAction.done)
+          )}
+        />
+      )}
     </>
   );
 }

@@ -4,6 +4,7 @@ import Icon from '../../components/Icons.jsx';
 import Avatar from '../../components/Avatar.jsx';
 import Pager from '../../components/Pager.jsx';
 import LoadState from '../../components/LoadState.jsx';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { adminApi, catalogApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
@@ -26,6 +27,7 @@ export default function ManageStaff({ embedded = false }) {
   const [editing, setEditing] = useState(null);   // id of the person whose panel is open
   const [draft, setDraft] = useState(null);       // their profile being edited: { title, dept, bio }
   const [newService, setNewService] = useState('');
+  const [removeServiceTarget, setRemoveServiceTarget] = useState(null);
   const [busy, setBusy] = useState(false);
 
   if (!data) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading staff…" /></div>;
@@ -73,9 +75,9 @@ export default function ManageStaff({ embedded = false }) {
     if (!name) return;
     if (await run(() => adminApi.createService(name), 'Service added.', 'Could not add the service.')) setNewService('');
   };
-  const removeService = (s) => {
-    if (!window.confirm('Remove the service "' + s.name + '"? Faculty will no longer offer it.')) return;
-    return run(() => adminApi.deleteService(s.id), 'Service removed.', 'Could not remove the service.');
+  const confirmRemoveService = async (s) => {
+    const ok = await run(() => adminApi.deleteService(s.id), 'Service removed.', 'Could not remove the service.');
+    if (ok) setRemoveServiceTarget(null);
   };
 
   const addStaff = async () => {
@@ -133,7 +135,7 @@ export default function ManageStaff({ embedded = false }) {
         </div>
         <div className="tag-list" style={{ marginTop: 12 }}>
           {services.map((s) => (
-            <span className="tag" key={s.id}>{s.name} <button className="tag-remove" aria-label={'Remove ' + s.name} disabled={busy} onClick={() => removeService(s)}>✕</button></span>
+            <span className="tag" key={s.id}>{s.name} <button className="tag-remove" aria-label={'Remove ' + s.name} disabled={busy} onClick={() => setRemoveServiceTarget(s)}>✕</button></span>
           ))}
         </div>
       </div>
@@ -217,6 +219,19 @@ export default function ManageStaff({ embedded = false }) {
         {!rows.length && <p className="text-muted empty-state">No staff match.</p>}
         <Pager page={page} totalItems={list.length} pageSize={PAGE_SIZE} onPage={setPage} noun="staff" />
       </div>
+
+      {removeServiceTarget && (
+        <ConfirmModal
+          title="Remove this service?"
+          message={`Faculty will no longer be able to offer "${removeServiceTarget.name}" for new bookings. Existing appointment history is preserved.`}
+          details={[{ label: 'Service', value: removeServiceTarget.name }]}
+          confirmLabel="Yes, remove service"
+          danger
+          busy={busy}
+          onCancel={() => setRemoveServiceTarget(null)}
+          onConfirm={() => confirmRemoveService(removeServiceTarget)}
+        />
+      )}
     </>
   );
 }

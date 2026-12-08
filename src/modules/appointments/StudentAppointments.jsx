@@ -4,6 +4,7 @@ import Icon from '../../components/Icons.jsx';
 import Avatar from '../../components/Avatar.jsx';
 import StatusPill from '../../components/StatusPill.jsx';
 import LoadState from '../../components/LoadState.jsx';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { appointmentApi, catalogApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
@@ -30,6 +31,7 @@ export default function StudentAppointments({ mode }) {
   const [service, setService] = useState('');
   const [page, setPage] = useState(1);
   const [busyId, setBusyId] = useState(null);
+  const [cancelTarget, setCancelTarget] = useState(null);
   const today = ymd(new Date());
   if (!data) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading appointments…" /></div>;
   const [appointments, services] = data;
@@ -47,12 +49,12 @@ export default function StudentAppointments({ mode }) {
 
   const filterChange = (setter) => (value) => { setter(value); setPage(1); };
   const clearFilters = () => { setQuery(''); setService(''); setTab('all'); setPage(1); };
-  const cancel = async (a) => {
-    if (!window.confirm('Cancel this appointment?')) return;
+  const confirmCancel = async (a) => {
     setBusyId(a.id);
     try {
       await appointmentApi.setStatus(a.id, 'cancelled');
       toast('Appointment cancelled.');
+      setCancelTarget(null);
     } catch (err) {
       toast(errorMessage(err, 'Could not cancel the appointment.'));
     } finally {
@@ -129,7 +131,7 @@ export default function StudentAppointments({ mode }) {
                     </td>
                     <td className="text-muted">{a.reference}</td>
                     <td>
-                      {ACTIVE.includes(a.status) && <button className="button button-small button-danger" disabled={busyId === a.id} onClick={() => cancel(a)}>Cancel</button>}
+                      {ACTIVE.includes(a.status) && <button className="button button-small button-danger" disabled={busyId === a.id} onClick={() => setCancelTarget(a)}>Cancel</button>}
                       <details>
                         <summary className="text-small text-muted">Timeline</summary>
                         {a.history.map((h) => (
@@ -161,6 +163,23 @@ export default function StudentAppointments({ mode }) {
           </div>
         </div>
       </div>
+
+      {cancelTarget && (
+        <ConfirmModal
+          title="Cancel this appointment?"
+          message="This will release your time slot and notify the faculty member. You can always book a new slot later."
+          details={[
+            { label: 'Faculty', value: cancelTarget.staff.name },
+            { label: 'Service', value: cancelTarget.service.name },
+            { label: 'Date & time', value: `${fullDate(cancelTarget.date)} · ${f12(cancelTarget.time)}` },
+          ]}
+          confirmLabel="Yes, cancel appointment"
+          danger
+          busy={busyId === cancelTarget.id}
+          onCancel={() => setCancelTarget(null)}
+          onConfirm={() => confirmCancel(cancelTarget)}
+        />
+      )}
     </>
   );
 }

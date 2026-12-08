@@ -4,6 +4,7 @@ import { SESSION_EXPIRED_EVENT, getToken, setToken } from './lib/api.js';
 import { adminApi, authApi } from './lib/endpoints.js';
 import Sidebar from './components/Sidebar.jsx';
 import Topbar from './components/Topbar.jsx';
+import ConfirmModal from './components/ConfirmModal.jsx';
 import Auth from './modules/auth/Auth.jsx';
 import Landing from './modules/auth/Landing.jsx';
 import FindFaculty from './modules/services/FindFaculty.jsx';
@@ -41,11 +42,13 @@ export default function App() {
   const [pendingCount, setPendingCount] = useState(0);
   const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState('in');
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   const toast = (t) => { setMsg(t); setTimeout(() => setMsg(''), 3000); };
   const go = (p, why = '') => { if (p !== 'book') setPre(''); setIntent(why); setPage(p); };
   const signedIn = (token, user) => { setToken(token); setMe(user); go('dashboard'); };
-  const logout = () => { setToken(null); setMe(null); setShowAuth(false); };
+  const requestLogout = () => setConfirmLogout(true);
+  const logout = () => { setConfirmLogout(false); setToken(null); setMe(null); setShowAuth(false); };
 
   // Reopening the tab keeps the user signed in as long as the server still accepts the token.
   useEffect(() => {
@@ -117,11 +120,21 @@ export default function App() {
   return (
     <AppContext.Provider value={ctx}>
       <div className={'app-layout' + (isAdmin ? ' theme-admin' : '')}>
-        <Sidebar items={NAV[me.role]} footerItems={footerItems} brand={BRAND[me.role]} page={page} onNavigate={go} portalLabel={PORTAL_LABEL[me.role]} onLogout={logout} showHelp={me.role === 'student' || isAdmin} />
+        <Sidebar items={NAV[me.role]} footerItems={footerItems} brand={BRAND[me.role]} page={page} onNavigate={go} portalLabel={PORTAL_LABEL[me.role]} onLogout={requestLogout} showHelp={me.role === 'student' || isAdmin} />
         <div className="app-body">
-          <Topbar title={title} user={me} roleLabel={ROLE_LABEL[me.role]} onLogout={logout} notifications={notifications} />
+          <Topbar title={title} user={me} roleLabel={ROLE_LABEL[me.role]} onLogout={requestLogout} notifications={notifications} />
           <main className="main-content">{pages[me.role][page] || pages[me.role].dashboard}</main>
         </div>
+        {confirmLogout && (
+          <ConfirmModal
+            title="Log out of your account?"
+            message="You will need to sign in again with your WMSU account to manage appointments."
+            confirmLabel="Yes, log out"
+            danger
+            onCancel={() => setConfirmLogout(false)}
+            onConfirm={logout}
+          />
+        )}
         {Toast}
       </div>
     </AppContext.Provider>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useApp } from '../../context.jsx';
 import Icon from '../../components/Icons.jsx';
 import LoadState from '../../components/LoadState.jsx';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { scheduleApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
@@ -22,6 +23,8 @@ export default function Schedule({ staffId, title, subtitle, children }) {
   const [weekStart, setWeekStart] = useState(mondayOf(new Date()));
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState(null);
+  const [removing, setRemoving] = useState(false);
   const [form, setForm] = useState({ weekday: 1, start: '09:00', end: '12:00', service_id: '' });
 
   // Availability repeats weekly; booked appointments are loaded for the week on screen.
@@ -70,12 +73,17 @@ export default function Schedule({ staffId, title, subtitle, children }) {
       setSaving(false);
     }
   };
-  const removeBlock = async (id) => {
+  const confirmRemoveBlock = async (block) => {
+    setRemoving(true);
     try {
-      await scheduleApi.removeBlock(id);
+      await scheduleApi.removeBlock(block.id);
+      toast('Availability removed.');
+      setRemoveTarget(null);
       reload();
     } catch (err) {
       toast(errorMessage(err, 'Could not remove the availability.'));
+    } finally {
+      setRemoving(false);
     }
   };
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
@@ -144,7 +152,7 @@ export default function Schedule({ staffId, title, subtitle, children }) {
                   <div key={a.id} className="week-block block-available" style={positionOf(a.start, a.end)}>
                     <b>Available</b>
                     {f12(a.start)} – {f12(a.end)} · {a.service_name}
-                    <button className="block-remove" aria-label="Remove availability" onClick={() => removeBlock(a.id)}>✕</button>
+                    <button className="block-remove" aria-label="Remove availability" onClick={() => setRemoveTarget(a)}>✕</button>
                   </div>
                 ))}
                 {data.appointments
@@ -161,6 +169,23 @@ export default function Schedule({ staffId, title, subtitle, children }) {
         </div>
       </div>
       {availability.length === 0 && <p className="text-muted">No availability yet. Add a block so students can book.</p>}
+
+      {removeTarget && (
+        <ConfirmModal
+          title="Remove availability block?"
+          message="Students will no longer be able to book new appointments during this weekly time window. Existing appointment history is preserved."
+          details={[
+            { label: 'Day', value: DAYS[removeTarget.weekday] },
+            { label: 'Hours', value: `${f12(removeTarget.start)} – ${f12(removeTarget.end)}` },
+            { label: 'Service', value: removeTarget.service_name },
+          ]}
+          confirmLabel="Yes, remove block"
+          danger
+          busy={removing}
+          onCancel={() => setRemoveTarget(null)}
+          onConfirm={() => confirmRemoveBlock(removeTarget)}
+        />
+      )}
     </>
   );
 }

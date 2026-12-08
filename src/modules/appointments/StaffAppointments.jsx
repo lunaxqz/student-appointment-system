@@ -6,6 +6,7 @@ import Pager from '../../components/Pager.jsx';
 import StatusPill from '../../components/StatusPill.jsx';
 import LoadState from '../../components/LoadState.jsx';
 import RejectModal from '../../components/RejectModal.jsx';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { appointmentApi, catalogApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
@@ -41,6 +42,7 @@ export default function StaffAppointments({ mode }) {
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState(null);
   const [rejectTarget, setRejectTarget] = useState(null);
+  const [confirmAction, setConfirmAction] = useState(null); // { appt, status }
 
   if (!data) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading appointments…" /></div>;
   const [appointments, services] = data;
@@ -64,6 +66,7 @@ export default function StaffAppointments({ mode }) {
       toast('Appointment ' + status + '.');
       setSelectedId(null);
       setRejectTarget(null);
+      setConfirmAction(null);
     } catch (err) {
       toast(errorMessage(err, 'Could not update the appointment.'));
     } finally {
@@ -149,11 +152,11 @@ export default function StaffAppointments({ mode }) {
                         <button type="button" className="button button-small button-icon" aria-label="View appointment" title="View" onClick={() => setSelectedId(a.id)}><Icon name="eye" size={16} /></button>
                         {a.status === 'pending' && <>
                           <button type="button" className="button button-small button-icon button-danger" aria-label="Reject appointment" title="Reject" disabled={busyId === a.id} onClick={() => setRejectTarget(a)}><Icon name="close" size={16} /></button>
-                          <button type="button" className="button button-small button-primary button-icon" aria-label="Approve appointment" title="Approve" disabled={busyId === a.id} onClick={() => act(a, 'approved')}><Icon name="check" size={16} /></button>
+                          <button type="button" className="button button-small button-primary button-icon" aria-label="Approve appointment" title="Approve" disabled={busyId === a.id} onClick={() => setConfirmAction({ appt: a, status: 'approved' })}><Icon name="check" size={16} /></button>
                         </>}
                         {a.status === 'approved' && <>
-                          <button type="button" className="button button-small button-icon button-danger" aria-label="Cancel appointment" title="Cancel" disabled={busyId === a.id} onClick={() => act(a, 'cancelled')}><Icon name="close" size={16} /></button>
-                          <button type="button" className="button button-small button-primary button-icon" aria-label="Mark appointment complete" title="Mark done" disabled={busyId === a.id} onClick={() => act(a, 'completed')}><Icon name="check" size={16} /></button>
+                          <button type="button" className="button button-small button-icon button-danger" aria-label="Cancel appointment" title="Cancel" disabled={busyId === a.id} onClick={() => setConfirmAction({ appt: a, status: 'cancelled' })}><Icon name="close" size={16} /></button>
+                          <button type="button" className="button button-small button-primary button-icon" aria-label="Mark appointment complete" title="Mark done" disabled={busyId === a.id} onClick={() => setConfirmAction({ appt: a, status: 'completed' })}><Icon name="check" size={16} /></button>
                         </>}
                       </div>
                     </td>
@@ -216,7 +219,7 @@ export default function StaffAppointments({ mode }) {
               <button type="button" className="button" onClick={() => setSelectedId(null)}>Close</button>
               {selected.status === 'pending' && <>
                 <button type="button" className="button button-danger" disabled={busyId === selected.id} onClick={() => setRejectTarget(selected)}>Reject</button>
-                <button type="button" className="button button-primary" disabled={busyId === selected.id} onClick={() => act(selected, 'approved')}>Approve</button>
+                <button type="button" className="button button-primary" disabled={busyId === selected.id} onClick={() => setConfirmAction({ appt: selected, status: 'approved' })}>Approve</button>
               </>}
             </div>
           </div>
@@ -233,6 +236,46 @@ export default function StaffAppointments({ mode }) {
           onConfirm={(notes) => act(rejectTarget, 'rejected', notes)}
         />
       )}
+
+      {confirmAction && (() => {
+        const { appt, status } = confirmAction;
+        const copy = {
+          approved: {
+            title: 'Approve this appointment?',
+            message: 'The student will see this appointment as confirmed on their schedule.',
+            confirmLabel: 'Yes, approve',
+            danger: false,
+          },
+          completed: {
+            title: 'Mark appointment as completed?',
+            message: 'This moves the appointment to your completed history.',
+            confirmLabel: 'Yes, mark completed',
+            danger: false,
+          },
+          cancelled: {
+            title: 'Cancel this approved appointment?',
+            message: 'The time slot will be freed and the appointment will be marked cancelled.',
+            confirmLabel: 'Yes, cancel appointment',
+            danger: true,
+          },
+        }[status];
+        return (
+          <ConfirmModal
+            title={copy.title}
+            message={copy.message}
+            details={[
+              { label: 'Student', value: appt.student.name },
+              { label: 'Service', value: appt.service.name },
+              { label: 'Date & time', value: `${fullDate(appt.date)} · ${f12(appt.time)}` },
+            ]}
+            confirmLabel={copy.confirmLabel}
+            danger={copy.danger}
+            busy={busyId === appt.id}
+            onCancel={() => setConfirmAction(null)}
+            onConfirm={() => act(appt, status)}
+          />
+        );
+      })()}
     </>
   );
 }
