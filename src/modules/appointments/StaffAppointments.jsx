@@ -4,8 +4,12 @@ import Icon from '../../components/Icons.jsx';
 import Avatar from '../../components/Avatar.jsx';
 import Pager from '../../components/Pager.jsx';
 import StatusPill from '../../components/StatusPill.jsx';
-import { ACTIVE, f12, nm, sv } from '../../lib/utils.js';
-import { changeStatus, conflictOnApprove, fullDate, refOf, sortAppointments } from './logic.js';
+import LoadState from '../../components/LoadState.jsx';
+import useLoad from '../../lib/useLoad.js';
+import { appointmentApi, catalogApi } from '../../lib/endpoints.js';
+import { errorMessage } from '../../lib/api.js';
+import { ACTIVE, f12 } from '../../lib/utils.js';
+import { fullDate, sortAppointments } from './logic.js';
 
 const PAGE_SIZE = 6;
 
@@ -26,7 +30,9 @@ const MODES = {
 
 // mode: 'requests' (everything, answer pending ones) or 'history' (completed, rejected, cancelled)
 export default function StaffAppointments({ mode }) {
-  const { db, me, commit, toast } = useApp();
+  const { toast } = useApp();
+  const { data, loading, error, reload } = useLoad((signal) => Promise.all([appointmentApi.list(signal), catalogApi.services(signal)]), []);
+  const [busyId, setBusyId] = useState(null);
   const config = MODES[mode];
   const [tab, setTab] = useState(config.firstTab);
   const [query, setQuery] = useState('');
@@ -34,11 +40,14 @@ export default function StaffAppointments({ mode }) {
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState(null);
 
-  const base = db.appointments.filter((a) => a.staff_id === me.id && (mode === 'requests' || !ACTIVE.includes(a.status)));
+  if (!data) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading appointments…" /></div>;
+  const [appointments, services] = data;
+
+  const base = appointments.filter((a) => mode === 'requests' || !ACTIVE.includes(a.status));
   const list = base
     .filter((a) => tab === 'all' || a.status === tab)
-    .filter((a) => !service || a.service_id === service)
-    .filter((a) => (nm(db, a.student_id) + sv(db, a.service_id) + refOf(a.id)).toLowerCase().includes(query.toLowerCase()))
+    .filter((a) => !service || a.service.id === Number(service))
+    .filter((a) => (a.student.name + a.service.name + a.reference).toLowerCase().includes(query.toLowerCase()))
     .sort(sortAppointments);
   const rows = list.slice((Math.min(page, Math.ceil(list.length / PAGE_SIZE) || 1) - 1) * PAGE_SIZE).slice(0, PAGE_SIZE);
   const firstTabCount = base.filter((a) => config.tabs[0][0] === 'all' || a.status === config.tabs[0][0]).length;
@@ -46,11 +55,18 @@ export default function StaffAppointments({ mode }) {
   const filtered = (setter) => (value) => { setter(value); setPage(1); };
   const clearFilters = () => { setQuery(''); setService(''); setTab(config.firstTab); setPage(1); };
 
-  const act = (a, status) => {
-    if (status === 'approved' && conflictOnApprove(db, a)) return toast('Another appointment already holds this slot.');
-    changeStatus(commit, me, a, status);
-    toast('Appointment ' + status + '.');
-    setSelectedId(null);
+  const act = async (a, status) => {
+    setBusyId(a.id);
+    try {
+      await appointmentApi.setStatus(a.id, status);
+      toast('Appointment ' + status + '.');
+      setSelectedId(null);
+    } catch (err) {
+      toast(errorMessage(err, 'Could not update the appointment.'));
+    } finally {
+      setBusyId(null);
+      reload();
+    }
   };
 
   useEffect(() => {
@@ -62,10 +78,8 @@ export default function StaffAppointments({ mode }) {
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [selectedId]);
 
-  const selected = db.appointments.find((a) => a.id === selectedId);
-  const selectedLog = selected
-    ? db.appointment_history.filter((h) => h.appointment_id === selected.id)
-    : [];
+  const selected = appointments.find((a) => a.id === selectedId);
+  const selectedLog = selected?.history || [];
 
   return (
     <>
@@ -91,7 +105,7 @@ export default function StaffAppointments({ mode }) {
         </div>
         <select value={service} onChange={(e) => filtered(setService)(e.target.value)}>
           <option value="">All services</option>
-          {db.services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
         <button className="button" onClick={clearFilters}>Clear filters</button>
       </div>
@@ -104,30 +118,29 @@ export default function StaffAppointments({ mode }) {
             </thead>
             <tbody>
               {rows.map((a) => {
-                const log = db.appointment_history.filter((h) => h.appointment_id === a.id);
                 return (
                   <tr key={a.id}>
-                    <td><div className="person-cell"><Avatar name={nm(db, a.student_id)} small /> {nm(db, a.student_id)}</div></td>
-                    <td>{sv(db, a.service_id)}{a.reason && <div className="text-muted text-small">“{a.reason}”</div>}</td>
+                    <td><div className="person-cell"><Avatar name={a.student.name} small /> {a.student.name}</div></td>
+                    <td>{a.service.name}{a.reason && <div className="text-muted text-small">“{a.reason}”</div>}</td>
                     <td>{fullDate(a.date)}</td>
                     <td>{f12(a.time)}</td>
                     <td>
                       <StatusPill status={a.status} />
                       <details>
                         <summary className="text-small text-muted">Timeline</summary>
-                        {log.map((h) => <div className="timeline-entry" key={h.id}>{new Date(h.at).toLocaleString()}: {h.status} by {h.by}</div>)}
+                        {a.history.map((h) => <div className="timeline-entry" key={h.id}>{new Date(h.at).toLocaleString()}: {h.status} by {h.by}</div>)}
                       </details>
                     </td>
                     <td>
                       <div className="appointment-actions">
                         <button type="button" className="button button-small button-icon" aria-label="View appointment" title="View" onClick={() => setSelectedId(a.id)}><Icon name="eye" size={16} /></button>
                         {a.status === 'pending' && <>
-                          <button type="button" className="button button-small button-icon button-danger" aria-label="Reject appointment" title="Reject" onClick={() => act(a, 'rejected')}><Icon name="close" size={16} /></button>
-                          <button type="button" className="button button-small button-primary button-icon" aria-label="Approve appointment" title="Approve" onClick={() => act(a, 'approved')}><Icon name="check" size={16} /></button>
+                          <button type="button" className="button button-small button-icon button-danger" aria-label="Reject appointment" title="Reject" disabled={busyId === a.id} onClick={() => act(a, 'rejected')}><Icon name="close" size={16} /></button>
+                          <button type="button" className="button button-small button-primary button-icon" aria-label="Approve appointment" title="Approve" disabled={busyId === a.id} onClick={() => act(a, 'approved')}><Icon name="check" size={16} /></button>
                         </>}
                         {a.status === 'approved' && <>
-                          <button type="button" className="button button-small button-icon button-danger" aria-label="Cancel appointment" title="Cancel" onClick={() => act(a, 'cancelled')}><Icon name="close" size={16} /></button>
-                          <button type="button" className="button button-small button-primary button-icon" aria-label="Mark appointment complete" title="Mark done" onClick={() => act(a, 'completed')}><Icon name="check" size={16} /></button>
+                          <button type="button" className="button button-small button-icon button-danger" aria-label="Cancel appointment" title="Cancel" disabled={busyId === a.id} onClick={() => act(a, 'cancelled')}><Icon name="close" size={16} /></button>
+                          <button type="button" className="button button-small button-primary button-icon" aria-label="Mark appointment complete" title="Mark done" disabled={busyId === a.id} onClick={() => act(a, 'completed')}><Icon name="check" size={16} /></button>
                         </>}
                       </div>
                     </td>
@@ -148,23 +161,23 @@ export default function StaffAppointments({ mode }) {
           <div className="appointment-modal" role="dialog" aria-modal="true" aria-labelledby="appointment-modal-title">
             <div className="modal-header">
               <div>
-                <p className="text-muted text-small">{refOf(selected.id)}</p>
+                <p className="text-muted text-small">{selected.reference}</p>
                 <h2 id="appointment-modal-title">Appointment details</h2>
               </div>
               <button type="button" className="modal-close" aria-label="Close details" onClick={() => setSelectedId(null)}>×</button>
             </div>
 
             <div className="modal-person">
-              <Avatar name={nm(db, selected.student_id)} />
+              <Avatar name={selected.student.name} />
               <div>
-                <b>{nm(db, selected.student_id)}</b>
+                <b>{selected.student.name}</b>
                 <div className="text-muted text-small">Student</div>
               </div>
               <StatusPill status={selected.status} />
             </div>
 
             <dl className="appointment-details">
-              <div><dt>Service</dt><dd>{sv(db, selected.service_id)}</dd></div>
+              <div><dt>Service</dt><dd>{selected.service.name}</dd></div>
               <div><dt>Requested date</dt><dd>{fullDate(selected.date)}</dd></div>
               <div><dt>Time</dt><dd>{f12(selected.time)}</dd></div>
               <div><dt>Reason</dt><dd>{selected.reason || 'No reason provided.'}</dd></div>
@@ -185,8 +198,8 @@ export default function StaffAppointments({ mode }) {
             <div className="modal-actions">
               <button type="button" className="button" onClick={() => setSelectedId(null)}>Close</button>
               {selected.status === 'pending' && <>
-                <button type="button" className="button button-danger" onClick={() => act(selected, 'rejected')}>Reject</button>
-                <button type="button" className="button button-primary" onClick={() => act(selected, 'approved')}>Approve</button>
+                <button type="button" className="button button-danger" disabled={busyId === selected.id} onClick={() => act(selected, 'rejected')}>Reject</button>
+                <button type="button" className="button button-primary" disabled={busyId === selected.id} onClick={() => act(selected, 'approved')}>Approve</button>
               </>}
             </div>
           </div>

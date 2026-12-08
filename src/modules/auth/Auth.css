@@ -1,22 +1,12 @@
 .login-page--register {
-  width: min(100% - 32px, 920px);
+  width: min(100% - 32px, 560px);
   max-width: none;
 }
 
 .auth-form--register {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px 22px;
-}
-
-.auth-form--register > h2,
-.auth-form--register > .auth-name-grid,
-.auth-form--register > .auth-role-email-grid,
-.auth-form--register > .auth-student-grid,
-.auth-form--register > .auth-password-grid,
-.auth-form--register > .error-text,
-.auth-form--register > .form-row {
-  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 .auth-form--register > h2 {
@@ -27,66 +17,139 @@
   margin-top: 0;
 }
 
+.auth-stepper {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-stepper-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.85rem;
+}
+
+.auth-step-count {
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.auth-step-label {
+  color: var(--color-text-muted);
+}
+
+.auth-step-track {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.auth-step-segment {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--color-border);
+  transition: background-color 0.2s ease;
+}
+
+.auth-step-segment.is-active {
+  background: var(--color-primary);
+}
+
+.auth-step-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: authStepIn 0.2s ease;
+}
+
+@keyframes authStepIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.auth-role-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.auth-role-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.auth-role-card:hover {
+  border-color: var(--color-primary);
+}
+
+.auth-role-card.is-active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-light);
+  box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+.auth-role-card strong {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.auth-role-card span {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  line-height: 1.3;
+}
+
 .auth-name-grid {
   display: grid;
-  grid-column: 1 / -1;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px 22px;
+  gap: 14px;
 }
 
 .auth-student-grid {
   display: grid;
-  grid-column: 1 / -1;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px 22px;
-}
-
-.auth-role-email-grid {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px 22px;
+  gap: 14px;
 }
 
 .auth-password-grid {
   display: grid;
-  grid-column: 1 / -1;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px 22px;
+  gap: 14px;
 }
 
-@media (max-width: 700px) {
-  .auth-form--register {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-  }
-
+@media (max-width: 600px) {
   .auth-name-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-  }
-
-  .auth-student-grid,
-  .auth-role-email-grid {
-    gap: 16px;
-  }
-
-  .auth-password-grid {
-    gap: 16px;
   }
 }
 
 @media (max-width: 480px) {
   .login-page--register {
-    width: min(100% - 20px, 920px);
+    width: min(100% - 20px, 560px);
   }
 
-  .auth-form--register,
+  .auth-role-cards,
   .auth-name-grid,
   .auth-student-grid,
-  .auth-role-email-grid,
   .auth-password-grid {
     grid-template-columns: 1fr;
   }
-
 }

@@ -4,34 +4,57 @@ import Icon from '../../components/Icons.jsx';
 import Avatar from '../../components/Avatar.jsx';
 import Pager from '../../components/Pager.jsx';
 import StatusPill from '../../components/StatusPill.jsx';
-import { f12, nm, sv } from '../../lib/utils.js';
-import { changeStatus, conflictOnApprove, fullDate, refOf } from '../appointments/logic.js';
+import LoadState from '../../components/LoadState.jsx';
+import useLoad from '../../lib/useLoad.js';
+import { adminApi, catalogApi } from '../../lib/endpoints.js';
+import { errorMessage } from '../../lib/api.js';
+import { dateText, timeText } from './format.js';
 
 const PAGE_SIZE = 6;
 const STATUSES = ['pending', 'approved', 'completed', 'rejected', 'cancelled'];
 
+// Searching, filtering and paging happen on the server (GET /api/admin/appointments).
 export default function ManageAppointments() {
-  const { db, me, commit, toast } = useApp();
-  const [query, setQuery] = useState('');
+  const { toast } = useApp();
+  const [query, setQuery] = useState('');     // what the admin is typing
+  const [search, setSearch] = useState('');   // what is sent to the server (debounced)
   const [service, setService] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
+  const [busyId, setBusyId] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
 
-  const list = db.appointments
-    .filter((a) => !service || a.service_id === service)
-    .filter((a) => !status || a.status === status)
-    .filter((a) => (refOf(a.id) + nm(db, a.student_id) + nm(db, a.staff_id)).toLowerCase().includes(query.toLowerCase()))
-    .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
-  const rows = list.slice((Math.min(page, Math.ceil(list.length / PAGE_SIZE) || 1) - 1) * PAGE_SIZE).slice(0, PAGE_SIZE);
+  useEffect(() => {
+    const timer = setTimeout(() => { setSearch(query); setPage(1); }, 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const services = useLoad((signal) => catalogApi.services(signal), []);
+  const list = useLoad(
+    (signal) => adminApi.listAppointments({ q: search.trim(), service, status, page, pageSize: PAGE_SIZE }, signal).then((res) => {
+      // The last item on the last page was removed or filtered away: step back to the new last page.
+      if (!res.items.length && res.total > 0 && page > 1) { setPage(Math.ceil(res.total / PAGE_SIZE)); return null; }
+      return res;
+    }),
+    [search, service, status, page]
+  );
+  const result = list.data || { items: [], total: 0 };
+  const rows = result.items;
 
   const filtered = (setter) => (value) => { setter(value); setPage(1); };
-  const clearFilters = () => { setQuery(''); setService(''); setStatus(''); setPage(1); };
-  const act = (a, next) => {
-    if (next === 'approved' && conflictOnApprove(db, a)) return toast('Another appointment already holds this slot.');
-    changeStatus(commit, me, a, next);
-    toast('Appointment ' + next + '.');
-    setSelectedId(null);
+  const clearFilters = () => { setQuery(''); setSearch(''); setService(''); setStatus(''); setPage(1); };
+  const act = async (a, next) => {
+    setBusyId(a.id);
+    try {
+      await adminApi.setAppointmentStatus(a.id, next);
+      toast('Appointment ' + next + '.');
+      setSelectedId(null);
+    } catch (err) {
+      toast(errorMessage(err, 'Could not update the appointment.'));
+    } finally {
+      setBusyId(null);
+      list.reload();
+    }
   };
 
   useEffect(() => {
@@ -43,10 +66,8 @@ export default function ManageAppointments() {
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [selectedId]);
 
-  const selected = db.appointments.find((a) => a.id === selectedId);
-  const selectedLog = selected
-    ? db.appointment_history.filter((h) => h.appointment_id === selected.id)
-    : [];
+  const selected = rows.find((a) => a.id === selectedId);
+  const selectedLog = selected?.history || [];
 
   return (
     <>
@@ -60,11 +81,11 @@ export default function ManageAppointments() {
       <div className="toolbar card">
         <div className="search-field">
           <Icon name="search" size={18} />
-          <input placeholder="Search by ID, student, or faculty…" value={query} onChange={(e) => filtered(setQuery)(e.target.value)} />
+          <input placeholder="Search by ID, student, or faculty…" maxLength={100} value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
         <select value={service} onChange={(e) => filtered(setService)(e.target.value)}>
           <option value="">All services</option>
-          {db.services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {(services.data || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
         <select value={status} onChange={(e) => filtered(setStatus)(e.target.value)}>
           <option value="">Any status</option>
@@ -73,42 +94,49 @@ export default function ManageAppointments() {
         <button className="button" onClick={clearFilters}>Clear filters</button>
       </div>
 
-      <div className="card table-card">
+      <div className="card table-card" aria-busy={list.loading}>
         <div className="panel-header" style={{ padding: '20px 22px 0' }}>
           <div><h2>Appointments</h2><p className="text-muted text-small">All appointment records</p></div>
         </div>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Reference</th><th>Student</th><th>Faculty</th><th>Service</th><th>Date & time</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>
-              {rows.map((a) => (
-                <tr key={a.id}>
-                  <td className="text-muted">{refOf(a.id)}</td>
-                  <td><div className="person-cell"><Avatar name={nm(db, a.student_id)} small /> {nm(db, a.student_id)}</div></td>
-                  <td>{nm(db, a.staff_id)}</td>
-                  <td>{sv(db, a.service_id)}</td>
-                  <td><b>{fullDate(a.date)}</b><div className="text-muted text-small">{f12(a.time)}</div></td>
-                  <td><StatusPill status={a.status} /></td>
-                  <td>
-                    <div className="appointment-actions">
-                      <button type="button" className="button button-small button-icon" aria-label="View appointment" title="View" onClick={() => setSelectedId(a.id)}><Icon name="eye" size={16} /></button>
-                      {a.status === 'pending' && <>
-                        <button type="button" className="button button-small button-icon button-danger" aria-label="Reject appointment" title="Reject" onClick={() => act(a, 'rejected')}><Icon name="close" size={16} /></button>
-                        <button type="button" className="button button-small button-primary button-icon" aria-label="Approve appointment" title="Approve" onClick={() => act(a, 'approved')}><Icon name="check" size={16} /></button>
-                      </>}
-                      {a.status === 'approved' && <>
-                        <button type="button" className="button button-small button-icon button-danger" aria-label="Cancel appointment" title="Cancel" onClick={() => act(a, 'cancelled')}><Icon name="close" size={16} /></button>
-                        <button type="button" className="button button-small button-primary button-icon" aria-label="Mark appointment complete" title="Mark done" onClick={() => act(a, 'completed')}><Icon name="check" size={16} /></button>
-                      </>}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {!rows.length && <p className="text-muted empty-state">No appointments match.</p>}
-        <Pager page={page} totalItems={list.length} pageSize={PAGE_SIZE} onPage={setPage} noun="appointments" />
+        {list.error ? (
+          <LoadState error={list.error} onRetry={list.reload} />
+        ) : (
+          <>
+            <div className="table-wrap" style={list.loading && rows.length ? { opacity: 0.6 } : undefined}>
+              <table>
+                <thead><tr><th>Reference</th><th>Student</th><th>Faculty</th><th>Service</th><th>Date & time</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  {rows.map((a) => (
+                    <tr key={a.id}>
+                      <td className="text-muted">{a.reference}</td>
+                      <td><div className="person-cell"><Avatar name={a.student.name} small /> {a.student.name}</div></td>
+                      <td>{a.staff.name}</td>
+                      <td>{a.service.name}</td>
+                      <td><b>{dateText(a.date)}</b><div className="text-muted text-small">{timeText(a.date)}</div></td>
+                      <td><StatusPill status={a.status} /></td>
+                      <td>
+                        <div className="appointment-actions">
+                          <button type="button" className="button button-small button-icon" aria-label="View appointment" title="View" onClick={() => setSelectedId(a.id)}><Icon name="eye" size={16} /></button>
+                          {a.status === 'pending' && <>
+                            <button type="button" className="button button-small button-icon button-danger" aria-label="Reject appointment" title="Reject" disabled={busyId === a.id} onClick={() => act(a, 'rejected')}><Icon name="close" size={16} /></button>
+                            <button type="button" className="button button-small button-primary button-icon" aria-label="Approve appointment" title="Approve" disabled={busyId === a.id} onClick={() => act(a, 'approved')}><Icon name="check" size={16} /></button>
+                          </>}
+                          {a.status === 'approved' && <>
+                            <button type="button" className="button button-small button-icon button-danger" aria-label="Cancel appointment" title="Cancel" disabled={busyId === a.id} onClick={() => act(a, 'cancelled')}><Icon name="close" size={16} /></button>
+                            <button type="button" className="button button-small button-primary button-icon" aria-label="Mark appointment complete" title="Mark done" disabled={busyId === a.id} onClick={() => act(a, 'completed')}><Icon name="check" size={16} /></button>
+                          </>}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {list.loading && !rows.length && <LoadState loading loadingText="Loading appointments…" />}
+            {!list.loading && !rows.length && <p className="text-muted empty-state">No appointments match.</p>}
+            <Pager page={page} totalItems={result.total} pageSize={PAGE_SIZE} onPage={setPage} noun="appointments" />
+          </>
+        )}
       </div>
 
       {selected && (
@@ -118,26 +146,26 @@ export default function ManageAppointments() {
           <div className="appointment-modal" role="dialog" aria-modal="true" aria-labelledby="admin-appointment-modal-title">
             <div className="modal-header">
               <div>
-                <p className="text-muted text-small">{refOf(selected.id)}</p>
+                <p className="text-muted text-small">{selected.reference}</p>
                 <h2 id="admin-appointment-modal-title">Appointment details</h2>
               </div>
               <button type="button" className="modal-close" aria-label="Close details" onClick={() => setSelectedId(null)}>×</button>
             </div>
 
             <div className="modal-person">
-              <Avatar name={nm(db, selected.student_id)} />
+              <Avatar name={selected.student.name} />
               <div>
-                <b>{nm(db, selected.student_id)}</b>
+                <b>{selected.student.name}</b>
                 <div className="text-muted text-small">Student</div>
               </div>
               <StatusPill status={selected.status} />
             </div>
 
             <dl className="appointment-details">
-              <div><dt>Faculty</dt><dd>{nm(db, selected.staff_id)}</dd></div>
-              <div><dt>Service</dt><dd>{sv(db, selected.service_id)}</dd></div>
-              <div><dt>Requested date</dt><dd>{fullDate(selected.date)}</dd></div>
-              <div><dt>Time</dt><dd>{f12(selected.time)}</dd></div>
+              <div><dt>Faculty</dt><dd>{selected.staff.name}</dd></div>
+              <div><dt>Service</dt><dd>{selected.service.name}</dd></div>
+              <div><dt>Requested date</dt><dd>{dateText(selected.date)}</dd></div>
+              <div><dt>Time</dt><dd>{timeText(selected.date)}</dd></div>
               <div><dt>Reason</dt><dd>{selected.reason || 'No reason provided.'}</dd></div>
             </dl>
 
@@ -156,8 +184,8 @@ export default function ManageAppointments() {
             <div className="modal-actions">
               <button type="button" className="button" onClick={() => setSelectedId(null)}>Close</button>
               {selected.status === 'pending' && <>
-                <button type="button" className="button button-danger" onClick={() => act(selected, 'rejected')}>Reject</button>
-                <button type="button" className="button button-primary" onClick={() => act(selected, 'approved')}>Approve</button>
+                <button type="button" className="button button-danger" disabled={busyId === selected.id} onClick={() => act(selected, 'rejected')}>Reject</button>
+                <button type="button" className="button button-primary" disabled={busyId === selected.id} onClick={() => act(selected, 'approved')}>Approve</button>
               </>}
             </div>
           </div>
