@@ -44,6 +44,20 @@ export default function StaffAppointments({ mode }) {
   const [rejectTarget, setRejectTarget] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null); // { appt, status }
 
+  useEffect(() => {
+    setTab(MODES[mode].firstTab);
+    setPage(1);
+  }, [mode]);
+
+  useEffect(() => {
+    if (!selectedId) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setSelectedId(null);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [selectedId]);
+
   if (!data) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading appointments…" /></div>;
   const [appointments, services] = data;
 
@@ -74,15 +88,6 @@ export default function StaffAppointments({ mode }) {
       reload();
     }
   };
-
-  useEffect(() => {
-    if (!selectedId) return undefined;
-    const closeOnEscape = (event) => {
-      if (event.key === 'Escape') setSelectedId(null);
-    };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [selectedId]);
 
   const selected = appointments.find((a) => a.id === selectedId);
   const selectedLog = selected?.history || [];
