@@ -229,10 +229,10 @@ async function changeAppointmentStatus(req, res) {
         const cleanNotes = typeof notes === 'string' ? notes.trim() : '';
         await client.query(
             `UPDATE appointments
-             SET status = $2,
+             SET status = $2::varchar,
                  reviewed_by = COALESCE($3::int, reviewed_by),
                  reviewed_at = CASE WHEN $3::int IS NULL THEN reviewed_at ELSE CURRENT_TIMESTAMP END,
-                 rejection_reason = CASE WHEN $2 = 'rejected' THEN COALESCE(NULLIF($4::text, ''), rejection_reason) ELSE rejection_reason END
+                 rejection_reason = CASE WHEN $2::varchar = 'rejected' THEN COALESCE(NULLIF($4::text, ''), rejection_reason) ELSE rejection_reason END
              WHERE appointment_id = $1`,
             [id, next, isReview ? req.user.user_id : null, cleanNotes]
         );

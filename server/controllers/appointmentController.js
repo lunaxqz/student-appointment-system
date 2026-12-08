@@ -159,10 +159,10 @@ async function changeStatus(req, res) {
         const isReview = next === 'approved' || next === 'rejected';
         await client.query(
             `UPDATE appointments
-             SET status = $2,
+             SET status = $2::varchar,
                  reviewed_by = CASE WHEN $4::boolean THEN $3::int ELSE reviewed_by END,
                  reviewed_at = CASE WHEN $4::boolean THEN CURRENT_TIMESTAMP ELSE reviewed_at END,
-                 rejection_reason = CASE WHEN $2 = 'rejected' THEN $5::text ELSE rejection_reason END
+                 rejection_reason = CASE WHEN $2::varchar = 'rejected' THEN $5::text ELSE rejection_reason END
              WHERE appointment_id = $1`,
             [id, next, req.user.user_id, isReview, notes || null]
         );
