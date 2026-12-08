@@ -4,14 +4,15 @@ import StatusPill from '../../components/StatusPill.jsx';
 import LoadState from '../../components/LoadState.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { appointmentApi } from '../../lib/endpoints.js';
-import { ACTIVE, f12, ymd } from '../../lib/utils.js';
+import { ACTIVE, ymd } from '../../lib/utils.js';
+import { timeRange, venueBadgeText } from '../../lib/meetingFormat.js';
 
 const ACTIVITY = {
   pending: ['Request submitted', 'calendar', 'blue'],
-  approved: ['Request approved', 'calendarCheck', 'green'],
+  approved: ['Appointment confirmed', 'calendarCheck', 'green'],
   rejected: ['Request declined', 'clock', 'rose'],
   cancelled: ['Appointment cancelled', 'history', 'rose'],
-  completed: ['Appointment completed', 'check', 'teal'],
+  completed: ['Meeting completed', 'check', 'teal'],
 };
 
 const shortDate = (d) => new Date(d + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -27,7 +28,7 @@ function timeAgo(iso) {
 export default function StudentDashboard() {
   const { me, go } = useApp();
   const { data: mine, loading, error, reload } = useLoad((signal) => appointmentApi.list(signal), []);
-  if (!mine) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading your dashboard…" /></div>;
+  if (!mine) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading your home page…" /></div>;
 
   const today = ymd(new Date());
   const count = (status) => mine.filter((a) => a.status === status).length;
@@ -37,12 +38,40 @@ export default function StudentDashboard() {
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const firstName = me.name.split(' ')[0];
 
   const cards = [
-    ['Upcoming', upcoming.length, upcoming[0] ? 'Next on ' + shortDate(upcoming[0].date) : 'Nothing scheduled', 'calendar', 'blue'],
-    ['Pending requests', count('pending'), 'Awaiting review', 'clock', 'amber'],
-    ['Approved', count('approved'), 'Confirmed', 'calendarCheck', 'green'],
-    ['Completed', count('completed'), 'All time', 'history', 'teal'],
+    ['Upcoming', upcoming.length, upcoming[0] ? 'Next on ' + shortDate(upcoming[0].date) : 'No meetings yet', 'calendar', 'blue'],
+    ['Waiting approval', count('pending'), 'Pending faculty reply', 'clock', 'amber'],
+    ['Confirmed', count('approved'), 'Ready to attend', 'calendarCheck', 'green'],
+    ['Completed', count('completed'), 'Past consultations', 'history', 'teal'],
+  ];
+
+  const quickActions = [
+    {
+      title: 'Book an Appointment',
+      desc: 'Choose a service, professor, duration, and In-Person or Online venue.',
+      icon: 'calendar',
+      tone: 'rose',
+      cta: 'Start booking',
+      onClick: () => go('book'),
+    },
+    {
+      title: 'Browse Professors by College',
+      desc: 'Filter WMSU colleges & offices and preview available times in the day.',
+      icon: 'search',
+      tone: 'amber',
+      cta: 'Browse directory',
+      onClick: () => go('find'),
+    },
+    {
+      title: 'Check My Appointments',
+      desc: 'See confirmation status, venue details, or feedback from faculty.',
+      icon: 'calendarCheck',
+      tone: 'blue',
+      cta: 'View appointments',
+      onClick: () => go('mine'),
+    },
   ];
 
   const activity = mine
@@ -52,14 +81,28 @@ export default function StudentDashboard() {
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>{greeting}, {me.name.split(' ')[0]}!</h1>
-          <p className="page-subtitle">Here’s your appointment overview.</p>
+      <div className="welcome-hero">
+        <div className="welcome-hero-copy">
+          <div className="welcome-eyebrow">WMSU STUDENT PORTAL</div>
+          <h1>{greeting}, {firstName}!</h1>
+          <p>Book consultations with WMSU professors and campus offices in just a few clicks.</p>
         </div>
-        <button className="button button-primary button-large" onClick={() => go('book')}>
+        <button className="button button-light button-large" onClick={() => go('book')}>
           <Icon name="plus" size={18} /> Book an appointment
         </button>
+      </div>
+
+      <div className="guided-actions-grid">
+        {quickActions.map((item) => (
+          <button key={item.title} type="button" className="guided-action-card" onClick={item.onClick}>
+            <div className={'stat-icon tone-' + item.tone}><Icon name={item.icon} /></div>
+            <div className="guided-action-body">
+              <b>{item.title}</b>
+              <p className="text-muted text-small">{item.desc}</p>
+              <span className="guided-action-cta">{item.cta} <Icon name="arrow" size={14} /></span>
+            </div>
+          </button>
+        ))}
       </div>
 
       <div className="stat-cards">
@@ -75,15 +118,6 @@ export default function StudentDashboard() {
         ))}
       </div>
 
-      <div className="banner">
-        <div className="banner-icon"><Icon name="calendar" size={26} /></div>
-        <div className="banner-text">
-          <h2>Need to see a faculty member?</h2>
-          <p>Find the right service, choose an available time, and submit your request.</p>
-        </div>
-        <button className="button button-light" onClick={() => go('find')}>Find faculty <Icon name="arrow" size={16} /></button>
-      </div>
-
       <div className="dashboard-columns">
         <div className="card">
           <div className="panel-header">
@@ -93,7 +127,14 @@ export default function StudentDashboard() {
             </div>
             <button className="link-button" onClick={() => go('mine')}>View all <Icon name="arrow" size={16} /></button>
           </div>
-          {upcoming.length === 0 && <p className="text-muted">No upcoming appointments yet.</p>}
+          {upcoming.length === 0 && (
+            <div className="friendly-empty">
+              <p className="text-muted">You don’t have any upcoming appointments yet.</p>
+              <button className="button button-primary button-small" onClick={() => go('book')}>
+                Book your first appointment <Icon name="arrow" size={14} />
+              </button>
+            </div>
+          )}
           {upcoming.slice(0, 4).map((a) => {
             const date = new Date(a.date + 'T00:00');
             return (
@@ -104,9 +145,16 @@ export default function StudentDashboard() {
                 </div>
                 <div className="item-main">
                   <b>{a.service.name}</b>
-                  <div className="text-muted text-small">{a.staff.name}</div>
+                  <div className="text-muted text-small">
+                    {a.staff.name}{a.staff.college ? ` · ${a.staff.college}` : ''}
+                  </div>
+                  <div className="venue-meta">
+                    <span className="text-muted text-small">{timeRange(a.time, a.duration_minutes)}</span>
+                    <span className={'venue-pill ' + (a.meeting_mode === 'online' ? 'venue-online' : 'venue-inperson')}>
+                      {venueBadgeText(a)}
+                    </span>
+                  </div>
                 </div>
-                <span className="text-muted">{f12(a.time)}</span>
                 <StatusPill status={a.status} />
               </div>
             );
@@ -116,11 +164,11 @@ export default function StudentDashboard() {
         <div className="card">
           <div className="panel-header">
             <div>
-              <h2>Recent activity</h2>
-              <p className="text-muted text-small">Latest appointment updates</p>
+              <h2>Recent updates</h2>
+              <p className="text-muted text-small">Latest changes to your requests</p>
             </div>
           </div>
-          {activity.length === 0 && <p className="text-muted">No activity yet.</p>}
+          {activity.length === 0 && <p className="text-muted text-small">Updates will appear here once you submit a request.</p>}
           {activity.map((h) => {
             const [label, icon, tone] = ACTIVITY[h.status];
             return (
@@ -129,6 +177,7 @@ export default function StudentDashboard() {
                 <div>
                   <b>{label}</b>
                   <div className="text-muted text-small">{h.appointment.service.name} · {timeAgo(h.at)}</div>
+                  {h.notes && <div className="text-muted text-small">“{h.notes}”</div>}
                 </div>
               </div>
             );

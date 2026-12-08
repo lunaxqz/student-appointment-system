@@ -1,33 +1,41 @@
-/* Colors and sizes used across the whole app.
-   Red and white theme, inspired by WMSU. */
+/* Design tokens for the WMSU Appointment Portal.
+   Warm academic crimson, parchment ivory, and subtle gold accents. */
 
 :root {
-  /* Brand reds */
-  --color-primary: #b91c1c;
-  --color-primary-hover: #991b1b;
-  --color-primary-dark: #7f1d1d;
-  --color-primary-light: #fdecec;
+  /* WMSU Brand Crimson & Gold */
+  --color-primary: #8c1d24;
+  --color-primary-hover: #71151b;
+  --color-primary-dark: #540f14;
+  --color-primary-light: #fdf0ef;
+  --color-accent-gold: #c8922e;
+  --color-accent-gold-soft: #fcf5e6;
 
-  /* Page and text */
-  --color-background: #faf6f6;
+  /* Warm academic surfaces & ink */
+  --color-background: #f8f5f0;
   --color-surface: #ffffff;
-  --color-text: #2b1d1d;
-  --color-text-muted: #6b5e5e;
-  --color-border: #e8dcdc;
+  --color-text: #221a19;
+  --color-text-muted: #665a57;
+  --color-border: #e6dfd7;
+  --shadow-card: 0 1px 2px rgba(34, 26, 25, 0.04), 0 6px 20px rgba(34, 26, 25, 0.04);
+  --shadow-hover: 0 4px 12px rgba(140, 29, 36, 0.08), 0 12px 28px rgba(34, 26, 25, 0.06);
+
+  /* Typography */
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
 
   /* Appointment status colors */
   --color-pending-bg: #fef3c7;
   --color-pending-text: #92400e;
   --color-approved-bg: #dbeafe;
-  --color-approved-text: #1e40af;
+  --color-approved-text: #1d4ed8;
   --color-completed-bg: #dcfce7;
   --color-completed-text: #166534;
   --color-rejected-bg: #fee2e2;
   --color-rejected-text: #b91c1c;
-  --color-neutral-bg: #eeeaea;
-  --color-neutral-text: #4b4040;
+  --color-neutral-bg: #ede9e4;
+  --color-neutral-text: #4d4340;
 
-  --radius: 8px;
-  --radius-large: 12px;
-  --sidebar-width: 230px;
+  --radius: 10px;
+  --radius-large: 16px;
+  --sidebar-width: 256px;
 }

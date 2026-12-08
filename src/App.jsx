@@ -20,11 +20,29 @@ import Users from './modules/admin/Users.jsx';
 import ManageAppointments from './modules/admin/ManageAppointments.jsx';
 import Settings from './modules/admin/Settings.jsx';
 
-// Role-based navigation: [page key, label, icon]. A role can only reach pages listed for it.
+// Role-based navigation: [page key, label, icon]. Plain, friendly labels for easy navigation.
 const NAV = {
-  student: [['dashboard', 'Dashboard', 'dashboard'], ['find', 'Find Faculty', 'search'], ['book', 'Book Appointment', 'calendar'], ['mine', 'My Appointments', 'calendarCheck'], ['history', 'Appointment History', 'history']],
-  staff: [['dashboard', 'Dashboard', 'dashboard'], ['requests', 'Appointment Requests', 'inbox'], ['find', 'Find Faculty', 'search'], ['book', 'Book Appointment', 'calendar'], ['schedule', 'Schedule', 'clock'], ['history', 'Appointment History', 'history']],
-  admin: [['dashboard', 'Dashboard', 'dashboard'], ['users', 'Manage Users', 'users'], ['schedules', 'Manage Schedules', 'clock'], ['appts', 'Manage Appointments', 'calendarCheck']],
+  student: [
+    ['dashboard', 'Home', 'dashboard'],
+    ['find', 'Browse Professors', 'search'],
+    ['book', 'Book Appointment', 'calendar'],
+    ['mine', 'My Appointments', 'calendarCheck'],
+    ['history', 'Past Meetings', 'history'],
+  ],
+  staff: [
+    ['dashboard', 'Home', 'dashboard'],
+    ['requests', 'Requests & Bookings', 'inbox'],
+    ['find', 'Browse Professors', 'search'],
+    ['book', 'Book Appointment', 'calendar'],
+    ['schedule', 'My Open Hours', 'clock'],
+    ['history', 'Past Meetings', 'history'],
+  ],
+  admin: [
+    ['dashboard', 'Overview', 'dashboard'],
+    ['users', 'Manage Users', 'users'],
+    ['schedules', 'Faculty Schedules', 'clock'],
+    ['appts', 'All Appointments', 'calendarCheck'],
+  ],
 };
 // Extra links shown under the main menu, next to Log out.
 const NAV_FOOTER = { admin: [['settings', 'Settings', 'settings']] };
@@ -43,6 +61,7 @@ export default function App() {
   const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState('in');
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const toast = (t) => { setMsg(t); setTimeout(() => setMsg(''), 3000); };
   const go = (p, why = '') => { if (p !== 'book') setPre(''); setIntent(why); setPage(p); };
@@ -118,13 +137,35 @@ export default function App() {
   const footerItems = NAV_FOOTER[me.role] || [];
   const title = ([...NAV[me.role], ...footerItems].find(([key]) => key === page) || NAV[me.role][0])[1];
   const notifications = isAdmin ? { count: pendingCount, onClick: () => go('appts') } : undefined;
+  const quickAction = (me.role === 'student' || me.role === 'staff') && page !== 'book'
+    ? { label: 'Book Appointment', onClick: () => go('book') }
+    : undefined;
 
   return (
     <AppContext.Provider value={ctx}>
       <div className={'app-layout' + (isAdmin ? ' theme-admin' : '')}>
-        <Sidebar items={NAV[me.role]} footerItems={footerItems} brand={BRAND[me.role]} page={page} onNavigate={go} portalLabel={PORTAL_LABEL[me.role]} onLogout={requestLogout} showHelp={me.role === 'student' || isAdmin} />
+        <Sidebar
+          items={NAV[me.role]}
+          footerItems={footerItems}
+          brand={BRAND[me.role]}
+          page={page}
+          onNavigate={go}
+          portalLabel={PORTAL_LABEL[me.role]}
+          onLogout={requestLogout}
+          showHelp={me.role === 'student' || me.role === 'staff'}
+          isOpen={mobileNavOpen}
+          onClose={() => setMobileNavOpen(false)}
+        />
         <div className="app-body">
-          <Topbar title={title} user={me} roleLabel={ROLE_LABEL[me.role]} onLogout={requestLogout} notifications={notifications} />
+          <Topbar
+            title={title}
+            user={me}
+            roleLabel={ROLE_LABEL[me.role]}
+            onLogout={requestLogout}
+            notifications={notifications}
+            onOpenMenu={() => setMobileNavOpen(true)}
+            quickAction={quickAction}
+          />
           <main className="main-content">{pages[me.role][page] || pages[me.role].dashboard}</main>
         </div>
         {confirmLogout && (

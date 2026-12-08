@@ -195,6 +195,144 @@
   margin-bottom: 14px;
 }
 
+/* Warm WMSU Campus Welcome Hero & Guided Action Cards */
+
+.welcome-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 26px 28px;
+  margin-bottom: 20px;
+  color: #ffffff;
+  background: linear-gradient(125deg, #7d171f 0%, #580f15 65%, #3d090d 100%);
+  border-radius: var(--radius-large);
+  box-shadow: 0 10px 28px rgba(84, 15, 20, 0.22);
+  position: relative;
+  overflow: hidden;
+}
+
+.welcome-hero::after {
+  content: '';
+  position: absolute;
+  top: -40px;
+  right: -40px;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(200, 146, 46, 0.28) 0%, rgba(200, 146, 46, 0) 70%);
+  pointer-events: none;
+}
+
+.welcome-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #f6dca0;
+  margin-bottom: 6px;
+}
+
+.welcome-hero h1 {
+  color: #ffffff;
+  font-size: 28px;
+  margin-bottom: 6px;
+}
+
+.welcome-hero p {
+  font-size: 14.5px;
+  color: rgba(255, 242, 234, 0.86);
+  max-width: 540px;
+}
+
+.guided-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.guided-action-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px;
+  text-align: left;
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.guided-action-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(140, 29, 36, 0.35);
+  box-shadow: var(--shadow-hover);
+}
+
+.guided-action-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.guided-action-body b {
+  font-size: 15px;
+  color: var(--color-primary-dark);
+}
+
+.guided-action-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+.friendly-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  background: var(--color-background);
+  border: 1px dashed var(--color-border);
+  border-radius: 12px;
+}
+
+/* Soft card polish across the portal */
+
+.card,
+.stat-card {
+  box-shadow: var(--shadow-card);
+}
+
+.faculty-card {
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.faculty-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(140, 29, 36, 0.28);
+  box-shadow: var(--shadow-hover);
+}
+
+@media (max-width: 960px) {
+  .guided-actions-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .welcome-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 .status-pill::before {
   content: '';
   width: 6px;
