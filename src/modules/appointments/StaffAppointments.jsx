@@ -33,10 +33,11 @@ const MODES = {
 
 // mode: 'requests' (everything, answer pending ones) or 'history' (completed, rejected, cancelled)
 export default function StaffAppointments({ mode }) {
-  const { toast } = useApp();
+  const { me, toast, go } = useApp();
   const { data, loading, error, reload } = useLoad((signal) => Promise.all([appointmentApi.list(signal), catalogApi.services(signal)]), []);
   const [busyId, setBusyId] = useState(null);
   const config = MODES[mode];
+  const [direction, setDirection] = useState('incoming'); // 'incoming' | 'outgoing'
   const [tab, setTab] = useState(config.firstTab);
   const [query, setQuery] = useState('');
   const [service, setService] = useState('');
@@ -46,6 +47,7 @@ export default function StaffAppointments({ mode }) {
   const [confirmAction, setConfirmAction] = useState(null); // { appt, status }
 
   useEffect(() => {
+    setDirection('incoming');
     setTab(MODES[mode].firstTab);
     setPage(1);
   }, [mode]);
@@ -62,17 +64,29 @@ export default function StaffAppointments({ mode }) {
   if (!data) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading appointments…" /></div>;
   const [appointments, services] = data;
 
-  const base = appointments.filter((a) => mode === 'requests' || !ACTIVE.includes(a.status));
+  const isIncoming = (a) => a.staff.id === me.id;
+  const isOutgoing = (a) => a.staff.id !== me.id && (a.booked_by?.id === me.id || a.student.id === me.id);
+
+  const modeFiltered = appointments.filter((a) => mode === 'requests' || !ACTIVE.includes(a.status));
+  const incomingCount = modeFiltered.filter(isIncoming).length;
+  const outgoingCount = modeFiltered.filter(isOutgoing).length;
+
+  const base = modeFiltered.filter(direction === 'incoming' ? isIncoming : isOutgoing);
   const list = base
     .filter((a) => tab === 'all' || a.status === tab)
     .filter((a) => !service || a.service.id === Number(service))
-    .filter((a) => (a.student.name + a.service.name + a.reference).toLowerCase().includes(query.toLowerCase()))
+    .filter((a) => (a.student.name + a.staff.name + a.service.name + a.reference).toLowerCase().includes(query.toLowerCase()))
     .sort(sortAppointments);
   const rows = list.slice((Math.min(page, Math.ceil(list.length / PAGE_SIZE) || 1) - 1) * PAGE_SIZE).slice(0, PAGE_SIZE);
   const firstTabCount = base.filter((a) => config.tabs[0][0] === 'all' || a.status === config.tabs[0][0]).length;
 
   const filtered = (setter) => (value) => { setter(value); setPage(1); };
-  const clearFilters = () => { setQuery(''); setService(''); setTab(config.firstTab); setPage(1); };
+  const switchDirection = (nextDir) => {
+    setDirection(nextDir);
+    setTab(nextDir === 'outgoing' && mode === 'requests' ? 'all' : config.firstTab);
+    setPage(1);
+  };
+  const clearFilters = () => { setQuery(''); setService(''); setTab(direction === 'outgoing' && mode === 'requests' ? 'all' : config.firstTab); setPage(1); };
 
   const act = async (a, status, notes) => {
     setBusyId(a.id);
@@ -100,6 +114,28 @@ export default function StaffAppointments({ mode }) {
           <h1>{config.title}</h1>
           <p className="page-subtitle">{config.subtitle}</p>
         </div>
+        {mode === 'requests' && (
+          <button type="button" className="button button-primary button-large" onClick={() => go('book')}>
+            <Icon name="plus" size={18} /> Book appointment
+          </button>
+        )}
+      </div>
+
+      <div className="direction-switch">
+        <button
+          type="button"
+          className={'chip' + (direction === 'incoming' ? ' active' : '')}
+          onClick={() => switchDirection('incoming')}
+        >
+          Incoming requests ({incomingCount})
+        </button>
+        <button
+          type="button"
+          className={'chip' + (direction === 'outgoing' ? ' active' : '')}
+          onClick={() => switchDirection('outgoing')}
+        >
+          Appointments I booked ({outgoingCount})
+        </button>
       </div>
 
       <div className="tabs">
@@ -126,13 +162,42 @@ export default function StaffAppointments({ mode }) {
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>Student</th><th>Service</th><th>Requested date</th><th>Time</th><th>Status</th><th>Actions</th></tr>
+              <tr>
+                <th>{direction === 'incoming' ? 'Requester' : 'Faculty / College'}</th>
+                <th>Service</th>
+                <th>Requested date</th>
+                <th>Time</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
             </thead>
             <tbody>
               {rows.map((a) => {
+                const incoming = isIncoming(a);
+                const personName = incoming ? a.student.name : a.staff.name;
                 return (
                   <tr key={a.id}>
-                    <td><div className="person-cell"><Avatar name={a.student.name} small /> {a.student.name}</div></td>
+                    <td>
+                      <div className="person-cell">
+                        <Avatar name={personName} small />
+                        <div>
+                          <div>{personName}</div>
+                          {incoming ? (
+                            <div className="text-muted text-small">
+                              {a.student.role === 'staff'
+                                ? `Faculty${a.student.college ? ` · ${a.student.college}` : ''}`
+                                : (a.student.course || 'Student')}
+                              {a.booked_by && a.booked_by.id !== a.student.id && ` · Booked by ${a.booked_by.name}`}
+                            </div>
+                          ) : (
+                            <div className="text-muted text-small">
+                              {a.staff.college || a.staff.dept || 'Faculty'}
+                              {a.student.id !== me.id && ` · For ${a.student.name}`}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </td>
                     <td>
                       {a.service.name}
                       <div className="venue-meta">
@@ -168,14 +233,17 @@ export default function StaffAppointments({ mode }) {
                     <td>
                       <div className="appointment-actions">
                         <button type="button" className="button button-small button-icon" aria-label="View appointment" title="View" onClick={() => setSelectedId(a.id)}><Icon name="eye" size={16} /></button>
-                        {a.status === 'pending' && <>
+                        {incoming && a.status === 'pending' && <>
                           <button type="button" className="button button-small button-icon button-danger" aria-label="Reject appointment" title="Reject" disabled={busyId === a.id} onClick={() => setRejectTarget(a)}><Icon name="close" size={16} /></button>
                           <button type="button" className="button button-small button-primary button-icon" aria-label="Approve appointment" title="Approve" disabled={busyId === a.id} onClick={() => setConfirmAction({ appt: a, status: 'approved' })}><Icon name="check" size={16} /></button>
                         </>}
-                        {a.status === 'approved' && <>
+                        {incoming && a.status === 'approved' && <>
                           <button type="button" className="button button-small button-icon button-danger" aria-label="Cancel appointment" title="Cancel" disabled={busyId === a.id} onClick={() => setConfirmAction({ appt: a, status: 'cancelled' })}><Icon name="close" size={16} /></button>
                           <button type="button" className="button button-small button-primary button-icon" aria-label="Mark appointment complete" title="Mark done" disabled={busyId === a.id} onClick={() => setConfirmAction({ appt: a, status: 'completed' })}><Icon name="check" size={16} /></button>
                         </>}
+                        {!incoming && ACTIVE.includes(a.status) && (
+                          <button type="button" className="button button-small button-danger" disabled={busyId === a.id} onClick={() => setConfirmAction({ appt: a, status: 'cancelled' })}>Cancel</button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -236,10 +304,13 @@ export default function StaffAppointments({ mode }) {
 
             <div className="modal-actions">
               <button type="button" className="button" onClick={() => setSelectedId(null)}>Close</button>
-              {selected.status === 'pending' && <>
+              {isIncoming(selected) && selected.status === 'pending' && <>
                 <button type="button" className="button button-danger" disabled={busyId === selected.id} onClick={() => setRejectTarget(selected)}>Reject</button>
                 <button type="button" className="button button-primary" disabled={busyId === selected.id} onClick={() => setConfirmAction({ appt: selected, status: 'approved' })}>Approve</button>
               </>}
+              {!isIncoming(selected) && ACTIVE.includes(selected.status) && (
+                <button type="button" className="button button-danger" disabled={busyId === selected.id} onClick={() => setConfirmAction({ appt: selected, status: 'cancelled' })}>Cancel appointment</button>
+              )}
             </div>
           </div>
         </div>

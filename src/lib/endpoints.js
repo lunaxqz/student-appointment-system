@@ -19,6 +19,7 @@ export const authApi = {
 export const catalogApi = {
   services: (signal) => api.get('/services', { signal }).then((r) => r.data.items),                       // [{ id, name, facultyCount }]
   faculty: (params, signal) => api.get('/faculty', { params: clean(params || {}), signal }).then((r) => r.data.items), // [{ id, name, title, dept, bio, service_ids, weekdays, next_open }]
+  students: (params, signal) => api.get('/students', { params: clean(params || {}), signal }).then((r) => r.data.items), // [{ id, name, email, student_id, college, course }]
   // [{ date: 'YYYY-MM-DD', slots: [{ time: 'HH:MM', busy }] }] for the next `days` days (only days that have slots)
   slots: (staffId, serviceId, days, signal) => api.get(`/faculty/${staffId}/slots`, { params: clean({ service: serviceId, days }), signal }).then((r) => r.data.days),
 };

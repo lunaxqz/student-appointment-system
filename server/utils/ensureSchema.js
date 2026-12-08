@@ -8,6 +8,7 @@ const MIGRATIONS = [
     '003_user_college.sql',
     '004_rejection_reason.sql',
     '005_meeting_duration_venue.sql',
+    '006_staff_booking.sql',
 ];
 
 async function ensureSchema() {

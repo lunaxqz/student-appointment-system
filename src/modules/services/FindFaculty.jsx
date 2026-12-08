@@ -11,7 +11,7 @@ import { dayLabel } from '../appointments/logic.js';
 import FacultyProfileModal from './FacultyProfileModal.jsx';
 
 export default function FindFaculty({ setPre }) {
-  const { go } = useApp();
+  const { me, go } = useApp();
   const { data, loading, error, reload } = useLoad((signal) => Promise.all([catalogApi.faculty({}, signal), catalogApi.services(signal)]), []);
   const [query, setQuery] = useState('');
   const [college, setCollege] = useState('');
@@ -20,7 +20,9 @@ export default function FindFaculty({ setPre }) {
   const [profileUserId, setProfileUserId] = useState(null);
 
   if (!data) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading faculty…" /></div>;
-  const [faculty, services] = data;
+  const [rawFaculty, services] = data;
+  // Staff browsing faculty should see other professors/colleges, not themselves.
+  const faculty = me?.role === 'staff' ? rawFaculty.filter((u) => u.id !== me.id) : rawFaculty;
   const serviceName = (id) => services.find((x) => x.id === id)?.name || '';
 
   const weekFromNow = new Date();

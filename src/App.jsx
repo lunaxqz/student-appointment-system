@@ -23,7 +23,7 @@ import Settings from './modules/admin/Settings.jsx';
 // Role-based navigation: [page key, label, icon]. A role can only reach pages listed for it.
 const NAV = {
   student: [['dashboard', 'Dashboard', 'dashboard'], ['find', 'Find Faculty', 'search'], ['book', 'Book Appointment', 'calendar'], ['mine', 'My Appointments', 'calendarCheck'], ['history', 'Appointment History', 'history']],
-  staff: [['dashboard', 'Dashboard', 'dashboard'], ['requests', 'Appointment Requests', 'inbox'], ['schedule', 'Schedule', 'calendar'], ['history', 'Appointment History', 'history']],
+  staff: [['dashboard', 'Dashboard', 'dashboard'], ['requests', 'Appointment Requests', 'inbox'], ['find', 'Find Faculty', 'search'], ['book', 'Book Appointment', 'calendar'], ['schedule', 'Schedule', 'clock'], ['history', 'Appointment History', 'history']],
   admin: [['dashboard', 'Dashboard', 'dashboard'], ['users', 'Manage Users', 'users'], ['schedules', 'Manage Schedules', 'clock'], ['appts', 'Manage Appointments', 'calendarCheck']],
 };
 // Extra links shown under the main menu, next to Log out.
@@ -108,6 +108,8 @@ export default function App() {
     staff: {
       dashboard: <StaffDashboard />,
       requests: <StaffAppointments mode="requests" />,
+      find: <FindFaculty setPre={setPre} />,
+      book: <Book pre={pre} />,
       schedule: <Schedule staffId={me.id} title="Schedule" subtitle="Manage availability and review confirmed appointments." />,
       history: <StaffAppointments mode="history" />,
     },

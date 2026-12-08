@@ -19,13 +19,24 @@ const SLOT_DAYS = 60; // how far ahead the server offers times
 
 // Load the services and faculty first, so the wizard can start on the right step when arriving from Find Faculty.
 export default function Book({ pre }) {
-  const { data, loading, error, reload } = useLoad((signal) => Promise.all([catalogApi.services(signal), catalogApi.faculty({}, signal)]), []);
+  const { me } = useApp();
+  const isStaff = me?.role === 'staff';
+  const { data, loading, error, reload } = useLoad(
+    (signal) => Promise.all([
+      catalogApi.services(signal),
+      catalogApi.faculty({}, signal),
+      isStaff ? catalogApi.students({}, signal) : Promise.resolve([]),
+    ]),
+    [isStaff]
+  );
   if (!data) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading…" /></div>;
-  return <BookingWizard pre={pre} services={data[0]} faculty={data[1]} />;
+  const faculty = isStaff ? data[1].filter((f) => f.id !== me.id) : data[1];
+  return <BookingWizard pre={pre} services={data[0]} faculty={faculty} students={data[2]} />;
 }
 
-function BookingWizard({ pre, services, faculty }) {
-  const { toast, go } = useApp();
+function BookingWizard({ pre, services, faculty, students }) {
+  const { me, toast, go } = useApp();
+  const isStaff = me?.role === 'staff';
 
   // Coming from "Book now" or Faculty Profile Modal on Find Faculty:
   // `pre` can be a plain staffId or { staffId, serviceId?, date?, time? }.
@@ -39,6 +50,9 @@ function BookingWizard({ pre, services, faculty }) {
   const initialStep = preService ? (preDate && preTime ? 4 : 3) : 1;
 
   const [step, setStep] = useState(initialStep);
+  const [bookingFor, setBookingFor] = useState('self'); // 'self' | 'student' (staff only)
+  const [studentId, setStudentId] = useState('');
+  const [studentQuery, setStudentQuery] = useState('');
   const [serviceId, setServiceId] = useState(preService || '');
   const [staffId, setStaffId] = useState(preService ? preStaff.id : '');
   const [collegeFilter, setCollegeFilter] = useState('');
@@ -56,9 +70,13 @@ function BookingWizard({ pre, services, faculty }) {
 
   const facultyFor = (sid) => faculty.filter((f) => f.service_ids.includes(sid));
   const selectedStaff = faculty.find((f) => f.id === staffId);
+  const selectedStudent = students.find((s) => s.id === Number(studentId));
   const staffName = selectedStaff?.name || '';
   const staffOrigin = selectedStaff ? formatOrigin(selectedStaff.college, selectedStaff.dept) : '';
   const serviceName = services.find((x) => x.id === serviceId)?.name || '';
+  const attendeeLabel = isStaff
+    ? (bookingFor === 'student' && selectedStudent ? `${selectedStudent.name} (Student)` : `${me.name} (Myself)`)
+    : '';
 
   const resolvedPlatform = meetingMode === 'online'
     ? (meetingPlatform === 'Other' ? customPlatform.trim() : meetingPlatform)
@@ -99,6 +117,7 @@ function BookingWizard({ pre, services, faculty }) {
       setBooked(await appointmentApi.book({
         staff_id: staffId,
         service_id: serviceId,
+        ...(isStaff && bookingFor === 'student' && studentId ? { student_id: Number(studentId) } : {}),
         date,
         time,
         duration_minutes: duration,
@@ -139,7 +158,9 @@ function BookingWizard({ pre, services, faculty }) {
           <div><div className="text-muted text-small">Status</div><StatusPill status="pending" /></div>
         </div>
         <div className="success-actions">
-          <button className="button button-primary" onClick={() => go('mine')}>View my appointments</button>
+          <button className="button button-primary" onClick={() => go(isStaff ? 'requests' : 'mine')}>
+            {isStaff ? 'View appointments' : 'View my appointments'}
+          </button>
           <button className="button" onClick={startOver}>Book another</button>
         </div>
       </div>
@@ -147,7 +168,8 @@ function BookingWizard({ pre, services, faculty }) {
   }
 
   // ---------- Step content ----------
-  const canContinue = (step === 1 && serviceId) || (step === 2 && staffId) || (step === 3 && date && time) || step === 4;
+  const recipientReady = !isStaff || bookingFor === 'self' || Boolean(studentId);
+  const canContinue = (step === 1 && serviceId && recipientReady) || (step === 2 && staffId) || (step === 3 && date && time) || step === 4;
   const open = date ? slotsOn(date) : [];
   const stripDays = slotDays.slice(0, 5).map((d) => d.date);
 
@@ -179,6 +201,60 @@ function BookingWizard({ pre, services, faculty }) {
       <div className="card wizard-panel">
         {step === 1 && (
           <>
+            {isStaff && (
+              <div className="staff-booking-target">
+                <h2>Who is this appointment for?</h2>
+                <p className="text-muted">Book a consultation for yourself with another professor or college, or schedule on behalf of a student.</p>
+                <div className="venue-mode-grid" style={{ marginBottom: 14 }}>
+                  <button
+                    type="button"
+                    className={'venue-mode-card' + (bookingFor === 'self' ? ' active' : '')}
+                    onClick={() => { setBookingFor('self'); setStudentId(''); }}
+                  >
+                    <b>Myself (with another professor / college)</b>
+                    <span className="text-muted text-small">Peer consultation or inter-college meeting</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={'venue-mode-card' + (bookingFor === 'student' ? ' active' : '')}
+                    onClick={() => setBookingFor('student')}
+                  >
+                    <b>On behalf of a student</b>
+                    <span className="text-muted text-small">Walk-in booking or advising referral</span>
+                  </button>
+                </div>
+
+                {bookingFor === 'student' && (() => {
+                  const q = studentQuery.trim().toLowerCase();
+                  const matchingStudents = students.filter((s) =>
+                    !q || [s.name, s.email, s.student_id, s.college, s.course].join(' ').toLowerCase().includes(q)
+                  );
+                  return (
+                    <div className="student-picker-box">
+                      <label style={{ marginTop: 0 }}>Select student <span style={{ color: 'var(--color-primary)' }}>*</span></label>
+                      <input
+                        placeholder="Search by student name, ID, college, or course…"
+                        value={studentQuery}
+                        onChange={(e) => setStudentQuery(e.target.value)}
+                      />
+                      <select
+                        value={studentId}
+                        onChange={(e) => setStudentId(e.target.value)}
+                        style={{ marginTop: 8 }}
+                      >
+                        <option value="">Choose a student ({matchingStudents.length} found)</option>
+                        {matchingStudents.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}{s.student_id ? ` · ${s.student_id}` : ''}{s.course ? ` — ${s.course}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
             <h2>What can we help you with?</h2>
             <p className="text-muted">Choose the service that best matches your needs.</p>
             <div className="choice-grid">
@@ -325,6 +401,18 @@ function BookingWizard({ pre, services, faculty }) {
             <p className="text-muted">Set the meeting duration and venue/platform, then confirm before submitting.</p>
             <div className="review-layout">
               <div className="review-card">
+                {isStaff && (
+                  <div className="review-row">
+                    <span className="choice-icon"><Icon name="users" /></span>
+                    <div>
+                      <div className="text-muted text-small">Appointment for</div>
+                      <b>{attendeeLabel}</b>
+                      {bookingFor === 'student' && selectedStudent?.course && (
+                        <div className="text-muted text-small">{selectedStudent.course}</div>
+                      )}
+                    </div>
+                  </div>
+                )}
                 <div className="review-row"><span className="choice-icon"><Icon name="book" /></span><div><div className="text-muted text-small">Service</div><b>{serviceName}</b></div></div>
                 <div className="review-row">
                   <span className="choice-icon"><Icon name="userPlus" /></span>
@@ -462,6 +550,7 @@ function BookingWizard({ pre, services, faculty }) {
           title="Submit appointment request?"
           message="Your request will be sent to the faculty member for approval."
           details={[
+            ...(isStaff ? [{ label: 'Booked for', value: attendeeLabel }] : []),
             { label: 'Service', value: serviceName },
             { label: 'Faculty', value: staffName },
             ...(staffOrigin ? [{ label: 'College / Office', value: staffOrigin }] : []),

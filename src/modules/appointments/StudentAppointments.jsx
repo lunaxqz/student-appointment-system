@@ -111,6 +111,9 @@ export default function StudentAppointments({ mode }) {
                           {(a.staff.college || a.staff.dept) && (
                             <div className="text-muted text-small">{a.staff.college || a.staff.dept}</div>
                           )}
+                          {a.booked_by && a.booked_by.id !== a.student.id && (
+                            <div className="text-muted text-small">Booked by {a.booked_by.name}</div>
+                          )}
                         </div>
                       </div>
                     </td>

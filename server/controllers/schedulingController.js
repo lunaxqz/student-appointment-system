@@ -122,6 +122,31 @@ async function listFaculty(req, res) {
     res.json({ items });
 }
 
+// Active students directory so staff can book appointments on a student's behalf.
+async function listStudents(req, res) {
+    const q = String(req.query.q || '').trim();
+    const params = [];
+    let where = `WHERE role = 'student' AND is_active`;
+    if (q) {
+        const escaped = q.replace(/[\\%_]/g, '\\$&');
+        params.push(`%${escaped}%`);
+        where += ` AND (full_name ILIKE $1 OR email ILIKE $1 OR COALESCE(student_id, '') ILIKE $1 OR COALESCE(course, '') ILIKE $1 OR COALESCE(college, '') ILIKE $1)`;
+    }
+    const { rows } = await pool.query(
+        `SELECT user_id, full_name, email, student_id, college, course
+         FROM users ${where}
+         ORDER BY full_name
+         LIMIT 200`,
+        params
+    );
+    res.json({
+        items: rows.map((r) => ({
+            id: r.user_id, name: r.full_name, email: r.email,
+            student_id: r.student_id || '', college: r.college || '', course: r.course || '',
+        })),
+    });
+}
+
 // Bookable slots for one faculty member and service, day by day.
 async function listSlots(req, res) {
     const staffId = Number(req.params.id);
@@ -248,4 +273,4 @@ async function removeBlock(req, res) {
     res.status(204).end();
 }
 
-module.exports = { listServices, listFaculty, listSlots, getSchedule, addBlock, removeBlock };
+module.exports = { listServices, listFaculty, listStudents, listSlots, getSchedule, addBlock, removeBlock };

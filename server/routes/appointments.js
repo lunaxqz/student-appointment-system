@@ -12,9 +12,10 @@ const STATUSES = ['pending', 'approved', 'rejected', 'cancelled', 'completed'];
 
 router.get('/', authenticate, requireRole('student', 'staff'), c.list);
 
-router.post('/', authenticate, requireRole('student'), validate([
+router.post('/', authenticate, requireRole('student', 'staff'), validate([
     body('staff_id').isInt({ min: 1 }).withMessage('Choose a faculty member.'),
     body('service_id').isInt({ min: 1 }).withMessage('Choose a service.'),
+    body('student_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('Choose a valid student.'),
     body('date').custom(isDate).withMessage('Choose a valid date.'),
     body('time').custom(isTime).withMessage('Choose a valid time.'),
     body('duration_minutes').optional().isInt().toInt().isIn([30, 60]).withMessage('Duration must be 30 or 60 minutes.'),

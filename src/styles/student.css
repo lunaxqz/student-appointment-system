@@ -173,6 +173,28 @@
   background: #dbeafe;
 }
 
+/* Staff booking target & direction switcher */
+
+.staff-booking-target {
+  padding-bottom: 18px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.student-picker-box {
+  padding: 14px;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+
+.direction-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
 .status-pill::before {
   content: '';
   width: 6px;

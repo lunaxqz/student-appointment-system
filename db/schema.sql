@@ -67,6 +67,7 @@ CREATE TABLE availability (
 CREATE TABLE appointments (
     appointment_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     student_id INTEGER NOT NULL REFERENCES users(user_id),
+    booked_by INTEGER REFERENCES users(user_id),
     availability_id INTEGER NOT NULL
         REFERENCES availability(availability_id),
     appointment_date TIMESTAMPTZ NOT NULL,
