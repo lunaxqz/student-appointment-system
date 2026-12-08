@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from '../../context.jsx';
 import Icon from '../../components/Icons.jsx';
 import Avatar from '../../components/Avatar.jsx';
@@ -38,6 +38,7 @@ export default function StaffAppointments({ mode }) {
   const [query, setQuery] = useState('');
   const [service, setService] = useState('');
   const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState(null);
 
   if (!data) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading appointments…" /></div>;
   const [appointments, services] = data;
@@ -59,6 +60,7 @@ export default function StaffAppointments({ mode }) {
     try {
       await appointmentApi.setStatus(a.id, status);
       toast('Appointment ' + status + '.');
+      setSelectedId(null);
     } catch (err) {
       toast(errorMessage(err, 'Could not update the appointment.'));
     } finally {
@@ -66,6 +68,18 @@ export default function StaffAppointments({ mode }) {
       reload();
     }
   };
+
+  useEffect(() => {
+    if (!selectedId) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setSelectedId(null);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [selectedId]);
+
+  const selected = appointments.find((a) => a.id === selectedId);
+  const selectedLog = selected?.history || [];
 
   return (
     <>
@@ -118,14 +132,15 @@ export default function StaffAppointments({ mode }) {
                       </details>
                     </td>
                     <td>
-                      <div className="form-row" style={{ gap: 8 }}>
+                      <div className="appointment-actions">
+                        <button type="button" className="button button-small button-icon" aria-label="View appointment" title="View" onClick={() => setSelectedId(a.id)}><Icon name="eye" size={16} /></button>
                         {a.status === 'pending' && <>
-                          <button className="button button-small" disabled={busyId === a.id} onClick={() => act(a, 'rejected')}>Reject</button>
-                          <button className="button button-small button-primary" disabled={busyId === a.id} onClick={() => act(a, 'approved')}>Approve</button>
+                          <button type="button" className="button button-small button-icon button-danger" aria-label="Reject appointment" title="Reject" disabled={busyId === a.id} onClick={() => act(a, 'rejected')}><Icon name="close" size={16} /></button>
+                          <button type="button" className="button button-small button-primary button-icon" aria-label="Approve appointment" title="Approve" disabled={busyId === a.id} onClick={() => act(a, 'approved')}><Icon name="check" size={16} /></button>
                         </>}
                         {a.status === 'approved' && <>
-                          <button className="button button-small button-danger" disabled={busyId === a.id} onClick={() => act(a, 'cancelled')}>Cancel</button>
-                          <button className="button button-small button-primary" disabled={busyId === a.id} onClick={() => act(a, 'completed')}>Mark done</button>
+                          <button type="button" className="button button-small button-icon button-danger" aria-label="Cancel appointment" title="Cancel" disabled={busyId === a.id} onClick={() => act(a, 'cancelled')}><Icon name="close" size={16} /></button>
+                          <button type="button" className="button button-small button-primary button-icon" aria-label="Mark appointment complete" title="Mark done" disabled={busyId === a.id} onClick={() => act(a, 'completed')}><Icon name="check" size={16} /></button>
                         </>}
                       </div>
                     </td>
@@ -138,6 +153,58 @@ export default function StaffAppointments({ mode }) {
         {!rows.length && <p className="text-muted empty-state">Nothing here yet.</p>}
         <Pager page={page} totalItems={list.length} pageSize={PAGE_SIZE} onPage={setPage} noun="appointments" />
       </div>
+
+      {selected && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setSelectedId(null);
+        }}>
+          <div className="appointment-modal" role="dialog" aria-modal="true" aria-labelledby="appointment-modal-title">
+            <div className="modal-header">
+              <div>
+                <p className="text-muted text-small">{selected.reference}</p>
+                <h2 id="appointment-modal-title">Appointment details</h2>
+              </div>
+              <button type="button" className="modal-close" aria-label="Close details" onClick={() => setSelectedId(null)}>×</button>
+            </div>
+
+            <div className="modal-person">
+              <Avatar name={selected.student.name} />
+              <div>
+                <b>{selected.student.name}</b>
+                <div className="text-muted text-small">Student</div>
+              </div>
+              <StatusPill status={selected.status} />
+            </div>
+
+            <dl className="appointment-details">
+              <div><dt>Service</dt><dd>{selected.service.name}</dd></div>
+              <div><dt>Requested date</dt><dd>{fullDate(selected.date)}</dd></div>
+              <div><dt>Time</dt><dd>{f12(selected.time)}</dd></div>
+              <div><dt>Reason</dt><dd>{selected.reason || 'No reason provided.'}</dd></div>
+            </dl>
+
+            {selectedLog.length > 0 && (
+              <div className="modal-timeline">
+                <h3>Status timeline</h3>
+                {selectedLog.map((h) => (
+                  <div className="timeline-entry" key={h.id}>
+                    <b>{h.status}</b>
+                    <span>{new Date(h.at).toLocaleString()} · {h.by}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="modal-actions">
+              <button type="button" className="button" onClick={() => setSelectedId(null)}>Close</button>
+              {selected.status === 'pending' && <>
+                <button type="button" className="button button-danger" disabled={busyId === selected.id} onClick={() => act(selected, 'rejected')}>Reject</button>
+                <button type="button" className="button button-primary" disabled={busyId === selected.id} onClick={() => act(selected, 'approved')}>Approve</button>
+              </>}
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
