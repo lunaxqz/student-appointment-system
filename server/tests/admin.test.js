@@ -232,7 +232,7 @@ test('approving a pending appointment records the reviewer and a history row, at
     const tx = db.log.filter((q) => q.tag === 'tx');
     assert.equal(tx[0].sql, 'BEGIN');
     assert.equal(tx.at(-1).sql, 'COMMIT');
-    assert.deepEqual(tx.find((q) => /^UPDATE appointments/.test(q.sql)).params, [12, 'approved', 1]);
+    assert.deepEqual(tx.find((q) => /^UPDATE appointments/.test(q.sql)).params, [12, 'approved', 1, 'OK']);
     assert.deepEqual(tx.find((q) => /^INSERT INTO appointment_history/.test(q.sql)).params, [12, 1, 'pending', 'approved', 'OK']);
     assert.equal(db.released(), 1);
 });
@@ -241,7 +241,7 @@ test('cancelling or completing does not overwrite the original reviewer', async 
     const db = mockDb(statusMocks('approved'));
     const res = await api.call('PATCH', '/api/admin/appointments/12/status', { token: ADMIN, body: { status: 'completed' } });
     assert.equal(res.status, 200);
-    assert.deepEqual(db.log.find((q) => /^UPDATE appointments/.test(q.sql)).params, [12, 'completed', null]);
+    assert.deepEqual(db.log.find((q) => /^UPDATE appointments/.test(q.sql)).params, [12, 'completed', null, '']);
 });
 
 test('invalid transitions are 409 and roll back without writing', async () => {

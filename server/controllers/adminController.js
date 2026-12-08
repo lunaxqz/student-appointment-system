@@ -27,7 +27,7 @@ const toUser = (r) => ({
 });
 
 const APPOINTMENT_SELECT = `
-    SELECT a.appointment_id, a.status, a.reason, a.appointment_date, a.created_at,
+    SELECT a.appointment_id, a.status, a.reason, a.rejection_reason, a.appointment_date, a.created_at,
            s.user_id AS student_id, s.full_name AS student_name,
            f.user_id AS staff_id,   f.full_name AS staff_name, f.college AS staff_college, f.dept AS staff_dept,
            sv.service_id, sv.service_name
@@ -42,6 +42,7 @@ const toAppointment = (r) => ({
     reference: reference(r.appointment_id),
     status: r.status,
     reason: r.reason,
+    rejection_reason: r.rejection_reason || null,
     date: r.appointment_date,
     created_at: r.created_at,
     student: { id: r.student_id, name: r.student_name },
@@ -225,18 +226,20 @@ async function changeAppointmentStatus(req, res) {
         }
 
         const isReview = next === 'approved' || next === 'rejected';
+        const cleanNotes = typeof notes === 'string' ? notes.trim() : '';
         await client.query(
             `UPDATE appointments
              SET status = $2,
                  reviewed_by = COALESCE($3::int, reviewed_by),
-                 reviewed_at = CASE WHEN $3::int IS NULL THEN reviewed_at ELSE CURRENT_TIMESTAMP END
+                 reviewed_at = CASE WHEN $3::int IS NULL THEN reviewed_at ELSE CURRENT_TIMESTAMP END,
+                 rejection_reason = CASE WHEN $2 = 'rejected' THEN COALESCE(NULLIF($4::text, ''), rejection_reason) ELSE rejection_reason END
              WHERE appointment_id = $1`,
-            [id, next, isReview ? req.user.user_id : null]
+            [id, next, isReview ? req.user.user_id : null, cleanNotes]
         );
         await client.query(
             `INSERT INTO appointment_history (appointment_id, changed_by, old_status, new_status, notes)
              VALUES ($1, $2, $3, $4, $5)`,
-            [id, req.user.user_id, appt.status, next, notes || null]
+            [id, req.user.user_id, appt.status, next, cleanNotes || null]
         );
     });
 

@@ -5,6 +5,7 @@ import Avatar from '../../components/Avatar.jsx';
 import Pager from '../../components/Pager.jsx';
 import StatusPill from '../../components/StatusPill.jsx';
 import LoadState from '../../components/LoadState.jsx';
+import RejectModal from '../../components/RejectModal.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { appointmentApi, catalogApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
@@ -39,6 +40,7 @@ export default function StaffAppointments({ mode }) {
   const [service, setService] = useState('');
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState(null);
+  const [rejectTarget, setRejectTarget] = useState(null);
 
   if (!data) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading appointments…" /></div>;
   const [appointments, services] = data;
@@ -55,12 +57,13 @@ export default function StaffAppointments({ mode }) {
   const filtered = (setter) => (value) => { setter(value); setPage(1); };
   const clearFilters = () => { setQuery(''); setService(''); setTab(config.firstTab); setPage(1); };
 
-  const act = async (a, status) => {
+  const act = async (a, status, notes) => {
     setBusyId(a.id);
     try {
-      await appointmentApi.setStatus(a.id, status);
+      await appointmentApi.setStatus(a.id, status, notes);
       toast('Appointment ' + status + '.');
       setSelectedId(null);
+      setRejectTarget(null);
     } catch (err) {
       toast(errorMessage(err, 'Could not update the appointment.'));
     } finally {
@@ -126,16 +129,26 @@ export default function StaffAppointments({ mode }) {
                     <td>{f12(a.time)}</td>
                     <td>
                       <StatusPill status={a.status} />
+                      {a.rejection_reason && (
+                        <div className="feedback-callout text-small">
+                          <b>Rejection feedback:</b> {a.rejection_reason}
+                        </div>
+                      )}
                       <details>
                         <summary className="text-small text-muted">Timeline</summary>
-                        {a.history.map((h) => <div className="timeline-entry" key={h.id}>{new Date(h.at).toLocaleString()}: {h.status} by {h.by}</div>)}
+                        {a.history.map((h) => (
+                          <div className="timeline-entry" key={h.id}>
+                            {new Date(h.at).toLocaleString()}: {h.status} by {h.by}
+                            {h.notes && <div className="text-muted">Note: “{h.notes}”</div>}
+                          </div>
+                        ))}
                       </details>
                     </td>
                     <td>
                       <div className="appointment-actions">
                         <button type="button" className="button button-small button-icon" aria-label="View appointment" title="View" onClick={() => setSelectedId(a.id)}><Icon name="eye" size={16} /></button>
                         {a.status === 'pending' && <>
-                          <button type="button" className="button button-small button-icon button-danger" aria-label="Reject appointment" title="Reject" disabled={busyId === a.id} onClick={() => act(a, 'rejected')}><Icon name="close" size={16} /></button>
+                          <button type="button" className="button button-small button-icon button-danger" aria-label="Reject appointment" title="Reject" disabled={busyId === a.id} onClick={() => setRejectTarget(a)}><Icon name="close" size={16} /></button>
                           <button type="button" className="button button-small button-primary button-icon" aria-label="Approve appointment" title="Approve" disabled={busyId === a.id} onClick={() => act(a, 'approved')}><Icon name="check" size={16} /></button>
                         </>}
                         {a.status === 'approved' && <>
@@ -181,6 +194,9 @@ export default function StaffAppointments({ mode }) {
               <div><dt>Requested date</dt><dd>{fullDate(selected.date)}</dd></div>
               <div><dt>Time</dt><dd>{f12(selected.time)}</dd></div>
               <div><dt>Reason</dt><dd>{selected.reason || 'No reason provided.'}</dd></div>
+              {selected.rejection_reason && (
+                <div><dt>Rejection feedback</dt><dd>{selected.rejection_reason}</dd></div>
+              )}
             </dl>
 
             {selectedLog.length > 0 && (
@@ -190,6 +206,7 @@ export default function StaffAppointments({ mode }) {
                   <div className="timeline-entry" key={h.id}>
                     <b>{h.status}</b>
                     <span>{new Date(h.at).toLocaleString()} · {h.by}</span>
+                    {h.notes && <div className="text-muted text-small">“{h.notes}”</div>}
                   </div>
                 ))}
               </div>
@@ -198,12 +215,23 @@ export default function StaffAppointments({ mode }) {
             <div className="modal-actions">
               <button type="button" className="button" onClick={() => setSelectedId(null)}>Close</button>
               {selected.status === 'pending' && <>
-                <button type="button" className="button button-danger" disabled={busyId === selected.id} onClick={() => act(selected, 'rejected')}>Reject</button>
+                <button type="button" className="button button-danger" disabled={busyId === selected.id} onClick={() => setRejectTarget(selected)}>Reject</button>
                 <button type="button" className="button button-primary" disabled={busyId === selected.id} onClick={() => act(selected, 'approved')}>Approve</button>
               </>}
             </div>
           </div>
         </div>
+      )}
+
+      {rejectTarget && (
+        <RejectModal
+          appointment={rejectTarget}
+          dateLabel={fullDate(rejectTarget.date)}
+          timeLabel={f12(rejectTarget.time)}
+          busy={busyId === rejectTarget.id}
+          onCancel={() => setRejectTarget(null)}
+          onConfirm={(notes) => act(rejectTarget, 'rejected', notes)}
+        />
       )}
     </>
   );

@@ -23,7 +23,7 @@ const HEADINGS = {
 
 // mode: 'mine' (everything) or 'history' (completed, rejected, cancelled)
 export default function StudentAppointments({ mode }) {
-  const { toast } = useApp();
+  const { toast, go } = useApp();
   const { data, loading, error, reload } = useLoad((signal) => Promise.all([appointmentApi.list(signal), catalogApi.services(signal)]), []);
   const [tab, setTab] = useState('all');
   const [query, setQuery] = useState('');
@@ -113,13 +113,31 @@ export default function StudentAppointments({ mode }) {
                     </td>
                     <td>{a.service.name}</td>
                     <td><b>{fullDate(a.date)}</b><div className="text-muted text-small">{f12(a.time)}</div></td>
-                    <td><StatusPill status={a.status} /></td>
+                    <td>
+                      <StatusPill status={a.status} />
+                      {a.status === 'rejected' && (
+                        <div className="feedback-callout text-small">
+                          <b>Feedback from faculty:</b>{' '}
+                          {a.rejection_reason || a.history.find((h) => h.status === 'rejected' && h.notes)?.notes || 'No reason provided.'}
+                          <div style={{ marginTop: 6 }}>
+                            <button type="button" className="link-button" onClick={() => go('book')}>
+                              Book another time <Icon name="arrow" size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </td>
                     <td className="text-muted">{a.reference}</td>
                     <td>
                       {ACTIVE.includes(a.status) && <button className="button button-small button-danger" disabled={busyId === a.id} onClick={() => cancel(a)}>Cancel</button>}
                       <details>
                         <summary className="text-small text-muted">Timeline</summary>
-                        {a.history.map((h) => <div className="timeline-entry" key={h.id}>{new Date(h.at).toLocaleString()}: {h.status} by {h.by}</div>)}
+                        {a.history.map((h) => (
+                          <div className="timeline-entry" key={h.id}>
+                            {new Date(h.at).toLocaleString()}: {h.status} by {h.by}
+                            {h.notes && <div className="text-muted">Feedback: “{h.notes}”</div>}
+                          </div>
+                        ))}
                       </details>
                     </td>
                   </tr>

@@ -15,7 +15,7 @@ const TRANSITIONS = {
 };
 
 const select = () => `
-    SELECT a.appointment_id, a.status, a.reason, a.created_at,
+    SELECT a.appointment_id, a.status, a.reason, a.rejection_reason, a.created_at,
            ${sqlLocalDate('a.appointment_date')} AS date, ${sqlLocalTime('a.appointment_date')} AS time,
            s.user_id AS student_id, s.full_name AS student_name, s.college AS student_college, s.course AS student_course,
            f.user_id AS staff_id,   f.full_name AS staff_name, f.college AS staff_college, f.dept AS staff_dept,
@@ -31,6 +31,7 @@ const toAppointment = (r, history = []) => ({
     reference: reference(r.appointment_id),
     status: r.status,
     reason: r.reason,
+    rejection_reason: r.rejection_reason || null,
     date: r.date,   // campus-local 'YYYY-MM-DD'
     time: r.time,   // campus-local 'HH:MM'
     created_at: r.created_at,
@@ -44,13 +45,14 @@ async function historyFor(ids) {
     const map = new Map(ids.map((id) => [id, []]));
     if (!ids.length) return map;
     const { rows } = await pool.query(
-        `SELECT h.history_id, h.appointment_id, h.new_status, h.changed_at, u.full_name AS by_name, u.role AS by_role
+        `SELECT h.history_id, h.appointment_id, h.new_status, h.notes, h.changed_at, u.full_name AS by_name, u.role AS by_role
          FROM appointment_history h LEFT JOIN users u ON u.user_id = h.changed_by
          WHERE h.appointment_id = ANY($1::int[]) ORDER BY h.changed_at, h.history_id`,
         [ids]
     );
     rows.forEach((h) => map.get(h.appointment_id).push({
-        id: h.history_id, status: h.new_status, at: h.changed_at, by: h.by_name ? `${h.by_name} (${h.by_role})` : 'System',
+        id: h.history_id, status: h.new_status, notes: h.notes || null, at: h.changed_at,
+        by: h.by_name ? `${h.by_name} (${h.by_role})` : 'System',
     }));
     return map;
 }
@@ -130,8 +132,13 @@ async function book(req, res) {
 
 async function changeStatus(req, res) {
     const id = Number(req.params.id);
-    const { status: next, notes } = req.body;
+    const { status: next } = req.body;
+    const notes = typeof req.body.notes === 'string' ? req.body.notes.trim() : '';
     const role = req.user.role;
+
+    if (next === 'rejected' && !notes) {
+        throw httpError(400, 'Please provide feedback or a reason before rejecting this appointment.');
+    }
 
     await withTransaction(async (client) => {
         const found = await client.query(
@@ -154,9 +161,10 @@ async function changeStatus(req, res) {
             `UPDATE appointments
              SET status = $2,
                  reviewed_by = CASE WHEN $4::boolean THEN $3::int ELSE reviewed_by END,
-                 reviewed_at = CASE WHEN $4::boolean THEN CURRENT_TIMESTAMP ELSE reviewed_at END
+                 reviewed_at = CASE WHEN $4::boolean THEN CURRENT_TIMESTAMP ELSE reviewed_at END,
+                 rejection_reason = CASE WHEN $2 = 'rejected' THEN $5::text ELSE rejection_reason END
              WHERE appointment_id = $1`,
-            [id, next, req.user.user_id, isReview]
+            [id, next, req.user.user_id, isReview, notes || null]
         );
         await client.query(
             `INSERT INTO appointment_history (appointment_id, changed_by, old_status, new_status, notes) VALUES ($1, $2, $3, $4, $5)`,

@@ -5,6 +5,7 @@ import Avatar from '../../components/Avatar.jsx';
 import Pager from '../../components/Pager.jsx';
 import StatusPill from '../../components/StatusPill.jsx';
 import LoadState from '../../components/LoadState.jsx';
+import RejectModal from '../../components/RejectModal.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { adminApi, catalogApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
@@ -23,6 +24,7 @@ export default function ManageAppointments() {
   const [page, setPage] = useState(1);
   const [busyId, setBusyId] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
+  const [rejectTarget, setRejectTarget] = useState(null);
 
   useEffect(() => {
     const timer = setTimeout(() => { setSearch(query); setPage(1); }, 300);
@@ -43,12 +45,13 @@ export default function ManageAppointments() {
 
   const filtered = (setter) => (value) => { setter(value); setPage(1); };
   const clearFilters = () => { setQuery(''); setSearch(''); setService(''); setStatus(''); setPage(1); };
-  const act = async (a, next) => {
+  const act = async (a, next, notes) => {
     setBusyId(a.id);
     try {
-      await adminApi.setAppointmentStatus(a.id, next);
+      await adminApi.setAppointmentStatus(a.id, next, notes);
       toast('Appointment ' + next + '.');
       setSelectedId(null);
+      setRejectTarget(null);
     } catch (err) {
       toast(errorMessage(err, 'Could not update the appointment.'));
     } finally {
@@ -118,7 +121,7 @@ export default function ManageAppointments() {
                         <div className="appointment-actions">
                           <button type="button" className="button button-small button-icon" aria-label="View appointment" title="View" onClick={() => setSelectedId(a.id)}><Icon name="eye" size={16} /></button>
                           {a.status === 'pending' && <>
-                            <button type="button" className="button button-small button-icon button-danger" aria-label="Reject appointment" title="Reject" disabled={busyId === a.id} onClick={() => act(a, 'rejected')}><Icon name="close" size={16} /></button>
+                            <button type="button" className="button button-small button-icon button-danger" aria-label="Reject appointment" title="Reject" disabled={busyId === a.id} onClick={() => setRejectTarget(a)}><Icon name="close" size={16} /></button>
                             <button type="button" className="button button-small button-primary button-icon" aria-label="Approve appointment" title="Approve" disabled={busyId === a.id} onClick={() => act(a, 'approved')}><Icon name="check" size={16} /></button>
                           </>}
                           {a.status === 'approved' && <>
@@ -167,6 +170,9 @@ export default function ManageAppointments() {
               <div><dt>Requested date</dt><dd>{dateText(selected.date)}</dd></div>
               <div><dt>Time</dt><dd>{timeText(selected.date)}</dd></div>
               <div><dt>Reason</dt><dd>{selected.reason || 'No reason provided.'}</dd></div>
+              {selected.rejection_reason && (
+                <div><dt>Rejection feedback</dt><dd>{selected.rejection_reason}</dd></div>
+              )}
             </dl>
 
             {selectedLog.length > 0 && (
@@ -184,12 +190,23 @@ export default function ManageAppointments() {
             <div className="modal-actions">
               <button type="button" className="button" onClick={() => setSelectedId(null)}>Close</button>
               {selected.status === 'pending' && <>
-                <button type="button" className="button button-danger" disabled={busyId === selected.id} onClick={() => act(selected, 'rejected')}>Reject</button>
+                <button type="button" className="button button-danger" disabled={busyId === selected.id} onClick={() => setRejectTarget(selected)}>Reject</button>
                 <button type="button" className="button button-primary" disabled={busyId === selected.id} onClick={() => act(selected, 'approved')}>Approve</button>
               </>}
             </div>
           </div>
         </div>
+      )}
+
+      {rejectTarget && (
+        <RejectModal
+          appointment={rejectTarget}
+          dateLabel={dateText(rejectTarget.date)}
+          timeLabel={timeText(rejectTarget.date)}
+          busy={busyId === rejectTarget.id}
+          onCancel={() => setRejectTarget(null)}
+          onConfirm={(notes) => act(rejectTarget, 'rejected', notes)}
+        />
       )}
     </>
   );

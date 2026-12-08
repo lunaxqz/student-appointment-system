@@ -71,6 +71,7 @@ CREATE TABLE appointments (
         REFERENCES availability(availability_id),
     appointment_date TIMESTAMPTZ NOT NULL,
     reason TEXT,
+    rejection_reason TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'pending'
         CHECK (status IN (
             'pending',

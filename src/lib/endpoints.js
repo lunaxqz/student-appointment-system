@@ -49,7 +49,7 @@ export const adminApi = {
 
   // params: { q, service, status, page, pageSize } -> { items, page, pageSize, total }
   listAppointments: (params, signal) => api.get('/admin/appointments', { params: clean(params), signal }).then((r) => r.data),
-  setAppointmentStatus: (id, status) => api.patch(`/admin/appointments/${id}/status`, { status }).then((r) => r.data.appointment),
+  setAppointmentStatus: (id, status, notes) => api.patch(`/admin/appointments/${id}/status`, { status, notes }).then((r) => r.data.appointment),
 
   staff: (signal) => api.get('/admin/staff', { signal }).then((r) => r.data.items),
   updateStaff: (id, profile) => api.patch(`/admin/staff/${id}`, profile).then((r) => r.data.staff),   // { title, dept, bio }
