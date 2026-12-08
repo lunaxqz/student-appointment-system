@@ -8,6 +8,7 @@ const adminRoutes = require('./routes/admin');
 const schedulingRoutes = require('./routes/scheduling');
 const appointmentRoutes = require('./routes/appointments');
 const ensureDemoAdmin = require('./utils/demoAdmin');
+const ensureSchema = require('./utils/ensureSchema');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -47,10 +48,14 @@ app.use(errorHandler);
 
 // Start the server (skipped when the file is imported by the tests)
 if (require.main === module) {
-    app.listen(PORT, () => {
-        console.log(`Server is running on http://localhost:${PORT}`);
-        ensureDemoAdmin().catch((err) => console.warn('Could not check for the demo admin:', err.message));
-    });
+    ensureSchema()
+        .catch((err) => console.warn('Could not verify database schema:', err.message))
+        .finally(() => {
+            app.listen(PORT, () => {
+                console.log(`Server is running on http://localhost:${PORT}`);
+                ensureDemoAdmin().catch((err) => console.warn('Could not check for the demo admin:', err.message));
+            });
+        });
 }
 
 module.exports = app;
