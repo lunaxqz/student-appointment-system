@@ -70,6 +70,10 @@ CREATE TABLE appointments (
     availability_id INTEGER NOT NULL
         REFERENCES availability(availability_id),
     appointment_date TIMESTAMPTZ NOT NULL,
+    duration_minutes SMALLINT NOT NULL DEFAULT 30 CHECK (duration_minutes IN (30, 60)),
+    meeting_mode VARCHAR(20) NOT NULL DEFAULT 'in_person' CHECK (meeting_mode IN ('in_person', 'online')),
+    meeting_platform VARCHAR(100) NOT NULL DEFAULT '',
+    meeting_location VARCHAR(200) NOT NULL DEFAULT '',
     reason TEXT,
     rejection_reason TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'pending'

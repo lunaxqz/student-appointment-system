@@ -49,7 +49,7 @@ export default function Schedule({ staffId, title, subtitle, children }) {
     top: ((tm(start) - startHour * 60) / 60) * ROW_HEIGHT,
     height: ((tm(end) - tm(start)) / 60) * ROW_HEIGHT - 2,
   });
-  const endTime = (time) => { const m = tm(time) + 30; return String(m / 60 | 0).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+  const endTime = (time, dur = 30) => { const m = tm(time) + (Number(dur) || 30); return String(m / 60 | 0).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
 
   const friday = addDays(weekStart, 4);
   const range = monthDay(weekStart) + '–' + (friday.getMonth() === weekStart.getMonth() ? friday.getDate() : monthDay(friday)) + ', ' + friday.getFullYear();
@@ -158,9 +158,9 @@ export default function Schedule({ staffId, title, subtitle, children }) {
                 {data.appointments
                   .filter((a) => a.date === ymd(date) && SHOWN_STATUSES.includes(a.status))
                   .map((a) => (
-                    <div key={a.id} className={'week-block ' + (a.status === 'pending' ? 'block-pending' : 'block-booked')} style={positionOf(a.time, endTime(a.time))}>
+                    <div key={a.id} className={'week-block ' + (a.status === 'pending' ? 'block-pending' : 'block-booked')} style={positionOf(a.time, endTime(a.time, a.duration_minutes))}>
                       <b>{a.student.name}</b>
-                      {f12(a.time)} · {a.service.name}
+                      {f12(a.time)} · {a.service.name}{a.meeting_mode === 'online' ? ` · ${a.meeting_platform || 'Online'}` : ''}
                     </div>
                   ))}
               </div>

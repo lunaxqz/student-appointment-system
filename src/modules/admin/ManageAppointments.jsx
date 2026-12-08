@@ -10,6 +10,7 @@ import ConfirmModal from '../../components/ConfirmModal.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { adminApi, catalogApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
+import { durationLabel, formatVenue, venueBadgeText } from '../../lib/meetingFormat.js';
 import { dateText, timeText } from './format.js';
 
 const PAGE_SIZE = 6;
@@ -117,8 +118,18 @@ export default function ManageAppointments() {
                       <td className="text-muted">{a.reference}</td>
                       <td><div className="person-cell"><Avatar name={a.student.name} small /> {a.student.name}</div></td>
                       <td>{a.staff.name}</td>
-                      <td>{a.service.name}</td>
-                      <td><b>{dateText(a.date)}</b><div className="text-muted text-small">{timeText(a.date)}</div></td>
+                      <td>
+                        {a.service.name}
+                        <div className="venue-meta">
+                          <span className={'venue-pill ' + (a.meeting_mode === 'online' ? 'venue-online' : 'venue-inperson')}>
+                            {venueBadgeText(a)}
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        <b>{dateText(a.date)}</b>
+                        <div className="text-muted text-small">{timeText(a.date)} · {durationLabel(a.duration_minutes)}</div>
+                      </td>
                       <td><StatusPill status={a.status} /></td>
                       <td>
                         <div className="appointment-actions">
@@ -171,7 +182,8 @@ export default function ManageAppointments() {
               <div><dt>Faculty</dt><dd>{selected.staff.name}</dd></div>
               <div><dt>Service</dt><dd>{selected.service.name}</dd></div>
               <div><dt>Requested date</dt><dd>{dateText(selected.date)}</dd></div>
-              <div><dt>Time</dt><dd>{timeText(selected.date)}</dd></div>
+              <div><dt>Time & duration</dt><dd>{timeText(selected.date)} ({durationLabel(selected.duration_minutes)})</dd></div>
+              <div><dt>Venue / Platform</dt><dd>{formatVenue(selected)}</dd></div>
               <div><dt>Reason</dt><dd>{selected.reason || 'No reason provided.'}</dd></div>
               {selected.rejection_reason && (
                 <div><dt>Rejection feedback</dt><dd>{selected.rejection_reason}</dd></div>

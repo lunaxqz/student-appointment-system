@@ -11,6 +11,7 @@ import useLoad from '../../lib/useLoad.js';
 import { appointmentApi, catalogApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
 import { ACTIVE, f12 } from '../../lib/utils.js';
+import { durationLabel, formatVenue, timeRange, venueBadgeText } from '../../lib/meetingFormat.js';
 import { fullDate, sortAppointments } from './logic.js';
 
 const PAGE_SIZE = 6;
@@ -132,9 +133,21 @@ export default function StaffAppointments({ mode }) {
                 return (
                   <tr key={a.id}>
                     <td><div className="person-cell"><Avatar name={a.student.name} small /> {a.student.name}</div></td>
-                    <td>{a.service.name}{a.reason && <div className="text-muted text-small">“{a.reason}”</div>}</td>
+                    <td>
+                      {a.service.name}
+                      <div className="venue-meta">
+                        <span className={'venue-pill ' + (a.meeting_mode === 'online' ? 'venue-online' : 'venue-inperson')}>
+                          {venueBadgeText(a)}
+                        </span>
+                        {a.meeting_location && <span className="text-muted text-small">{a.meeting_location}</span>}
+                      </div>
+                      {a.reason && <div className="text-muted text-small">“{a.reason}”</div>}
+                    </td>
                     <td>{fullDate(a.date)}</td>
-                    <td>{f12(a.time)}</td>
+                    <td>
+                      <div>{timeRange(a.time, a.duration_minutes)}</div>
+                      <div className="text-muted text-small">{durationLabel(a.duration_minutes)}</div>
+                    </td>
                     <td>
                       <StatusPill status={a.status} />
                       {a.rejection_reason && (
@@ -200,7 +213,8 @@ export default function StaffAppointments({ mode }) {
             <dl className="appointment-details">
               <div><dt>Service</dt><dd>{selected.service.name}</dd></div>
               <div><dt>Requested date</dt><dd>{fullDate(selected.date)}</dd></div>
-              <div><dt>Time</dt><dd>{f12(selected.time)}</dd></div>
+              <div><dt>Time & duration</dt><dd>{timeRange(selected.time, selected.duration_minutes)} ({durationLabel(selected.duration_minutes)})</dd></div>
+              <div><dt>Venue / Platform</dt><dd>{formatVenue(selected)}</dd></div>
               <div><dt>Reason</dt><dd>{selected.reason || 'No reason provided.'}</dd></div>
               {selected.rejection_reason && (
                 <div><dt>Rejection feedback</dt><dd>{selected.rejection_reason}</dd></div>

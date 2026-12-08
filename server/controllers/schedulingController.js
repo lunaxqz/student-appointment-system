@@ -21,17 +21,29 @@ const BLOCK_SELECT = `
     FROM availability av
     JOIN services sv ON sv.service_id = av.service_id`;
 
-// Pending and approved appointments hold their slot. Returns Map(staffId -> Set('YYYY-MM-DD HH:MM')).
+const addSlotMinutes = (hhmm, mins) => {
+    const total = toMinutes(hhmm) + mins;
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+};
+
+// Pending and approved appointments hold their slot (and the next 30-min slot for 60-min meetings).
+// Returns Map(staffId -> Set('YYYY-MM-DD HH:MM')).
 async function takenSlots(staffIds, fromDate) {
     const { rows } = await pool.query(
-        `SELECT av.staff_id, ${sqlLocalDate('a.appointment_date')} AS d, ${sqlLocalTime('a.appointment_date')} AS t
+        `SELECT av.staff_id, a.duration_minutes, ${sqlLocalDate('a.appointment_date')} AS d, ${sqlLocalTime('a.appointment_date')} AS t
          FROM appointments a JOIN availability av ON av.availability_id = a.availability_id
          WHERE av.staff_id = ANY($1::int[]) AND a.status IN ('pending', 'approved')
            AND a.appointment_date >= ((($2::date)::timestamp AT TIME ZONE '${timeZone()}') - interval '1 day')`,
         [staffIds, fromDate]
     );
     const map = new Map(staffIds.map((id) => [id, new Set()]));
-    rows.forEach((r) => map.get(r.staff_id).add(`${r.d} ${r.t}`));
+    rows.forEach((r) => {
+        const set = map.get(r.staff_id);
+        set.add(`${r.d} ${r.t}`);
+        if (Number(r.duration_minutes) >= 60) {
+            set.add(`${r.d} ${addSlotMinutes(r.t, SLOT_MINUTES)}`);
+        }
+    });
     return map;
 }
 
@@ -153,7 +165,8 @@ async function getSchedule(req, res) {
              WHERE ss.staff_id = $1 ORDER BY s.service_name`, [staffId]
         ),
         pool.query(
-            `SELECT a.appointment_id, a.status, ${sqlLocalDate('a.appointment_date')} AS date, ${sqlLocalTime('a.appointment_date')} AS time,
+            `SELECT a.appointment_id, a.status, a.duration_minutes, a.meeting_mode, a.meeting_platform, a.meeting_location,
+                    ${sqlLocalDate('a.appointment_date')} AS date, ${sqlLocalTime('a.appointment_date')} AS time,
                     st.user_id AS student_id, st.full_name AS student_name, sv.service_id, sv.service_name
              FROM appointments a
              JOIN availability av ON av.availability_id = a.availability_id
@@ -171,6 +184,10 @@ async function getSchedule(req, res) {
         services: services.rows.map((r) => ({ id: r.service_id, name: r.service_name })),
         appointments: appts.rows.map((r) => ({
             id: r.appointment_id, status: r.status, date: r.date, time: r.time,
+            duration_minutes: r.duration_minutes || 30,
+            meeting_mode: r.meeting_mode || 'in_person',
+            meeting_platform: r.meeting_platform || '',
+            meeting_location: r.meeting_location || '',
             student: { id: r.student_id, name: r.student_name }, service: { id: r.service_id, name: r.service_name },
         })),
     });

@@ -7,6 +7,7 @@ const pool = require('../db');
 const MIGRATIONS = [
     '003_user_college.sql',
     '004_rejection_reason.sql',
+    '005_meeting_duration_venue.sql',
 ];
 
 async function ensureSchema() {

@@ -3,10 +3,14 @@
 const pool = require('../db');
 const withTransaction = require('../utils/transaction');
 const httpError = require('../utils/httpError');
-const { nowParts, weekdayOf, sqlLocalDate, sqlLocalTime, sqlMoment } = require('../utils/campusTime');
+const { SLOT_MINUTES, nowParts, weekdayOf, toMinutes, sqlLocalDate, sqlLocalTime, sqlMoment } = require('../utils/campusTime');
 const { blockContainsSlot } = require('../utils/slots');
 
 const reference = (id) => 'APT-' + String(id).padStart(4, '0');
+const addMinutes = (hhmm, mins) => {
+    const total = toMinutes(hhmm) + mins;
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+};
 
 // Which status each role may move an appointment to, from its current status.
 const TRANSITIONS = {
@@ -16,6 +20,7 @@ const TRANSITIONS = {
 
 const select = () => `
     SELECT a.appointment_id, a.status, a.reason, a.rejection_reason, a.created_at,
+           a.duration_minutes, a.meeting_mode, a.meeting_platform, a.meeting_location,
            ${sqlLocalDate('a.appointment_date')} AS date, ${sqlLocalTime('a.appointment_date')} AS time,
            s.user_id AS student_id, s.full_name AS student_name, s.college AS student_college, s.course AS student_course,
            f.user_id AS staff_id,   f.full_name AS staff_name, f.college AS staff_college, f.dept AS staff_dept,
@@ -32,6 +37,10 @@ const toAppointment = (r, history = []) => ({
     status: r.status,
     reason: r.reason,
     rejection_reason: r.rejection_reason || null,
+    duration_minutes: r.duration_minutes || 30,
+    meeting_mode: r.meeting_mode || 'in_person',
+    meeting_platform: r.meeting_platform || '',
+    meeting_location: r.meeting_location || '',
     date: r.date,   // campus-local 'YYYY-MM-DD'
     time: r.time,   // campus-local 'HH:MM'
     created_at: r.created_at,
@@ -78,9 +87,20 @@ async function book(req, res) {
     const staffId = Number(req.body.staff_id);
     const serviceId = Number(req.body.service_id);
     const { date, time } = req.body;
+    const durationMinutes = Number(req.body.duration_minutes) === 60 ? 60 : 30;
+    const meetingMode = req.body.meeting_mode === 'online' ? 'online' : 'in_person';
+    const meetingPlatform = meetingMode === 'online' ? String(req.body.meeting_platform || '').trim() : '';
+    const meetingLocation = String(req.body.meeting_location || '').trim();
     const reason = (req.body.reason || '').trim() || null;
+
+    if (meetingMode === 'online' && !meetingPlatform) {
+        throw httpError(400, 'Choose an online meeting platform (e.g. Google Meet, Zoom, MS Teams).');
+    }
+
     const now = nowParts();
     if (date < now.date || (date === now.date && time <= now.time)) throw httpError(400, 'That time has already passed. Pick a later slot.');
+
+    const secondSlot = durationMinutes === 60 ? addMinutes(time, SLOT_MINUTES) : null;
 
     let id;
     try {
@@ -96,26 +116,45 @@ async function book(req, res) {
                  WHERE av.staff_id = $1 AND av.service_id = $2 AND av.is_available`,
                 [staffId, serviceId]
             );
-            const block = blocks.rows.find((b) => blockContainsSlot(b, weekdayOf(date), time));
-            if (!block) throw httpError(400, 'That time is not offered for this service. Pick another slot.');
+            const wd = weekdayOf(date);
+            const block = blocks.rows.find((b) =>
+                blockContainsSlot(b, wd, time) && (!secondSlot || blockContainsSlot(b, wd, secondSlot))
+            );
+            if (!block) {
+                throw httpError(400, durationMinutes === 60
+                    ? 'A 1-hour meeting does not fit at that time. Pick an earlier slot or choose 30 minutes.'
+                    : 'That time is not offered for this service. Pick another slot.');
+            }
 
+            const newStart = sqlMoment('$2', '$3');
             const clash = await client.query(
                 `SELECT 1 FROM appointments a JOIN availability av ON av.availability_id = a.availability_id
-                 WHERE av.staff_id = $1 AND a.appointment_date = ${sqlMoment('$2', '$3')} AND a.status IN ('pending', 'approved') LIMIT 1`,
-                [staffId, date, time]
+                 WHERE av.staff_id = $1 AND a.status IN ('pending', 'approved')
+                   AND a.appointment_date < (${newStart} + ($4::int * interval '1 minute'))
+                   AND (a.appointment_date + (a.duration_minutes * interval '1 minute')) > ${newStart}
+                 LIMIT 1`,
+                [staffId, date, time, durationMinutes]
             );
-            if (clash.rows[0]) throw httpError(409, 'That slot was just taken. Pick another time.');
+            if (clash.rows[0]) {
+                throw httpError(409, durationMinutes === 60
+                    ? 'One of the 30-minute slots for this 1-hour meeting was just taken. Pick another time.'
+                    : 'That slot was just taken. Pick another time.');
+            }
 
             const double = await client.query(
-                `SELECT 1 FROM appointments WHERE student_id = $1 AND appointment_date = ${sqlMoment('$2', '$3')} AND status IN ('pending', 'approved') LIMIT 1`,
-                [req.user.user_id, date, time]
+                `SELECT 1 FROM appointments
+                 WHERE student_id = $1 AND status IN ('pending', 'approved')
+                   AND appointment_date < (${newStart} + ($4::int * interval '1 minute'))
+                   AND (appointment_date + (duration_minutes * interval '1 minute')) > ${newStart}
+                 LIMIT 1`,
+                [req.user.user_id, date, time, durationMinutes]
             );
-            if (double.rows[0]) throw httpError(409, 'You already have an appointment at that time.');
+            if (double.rows[0]) throw httpError(409, 'You already have an appointment overlapping that time.');
 
             const created = await client.query(
-                `INSERT INTO appointments (student_id, availability_id, appointment_date, reason)
-                 VALUES ($1, $2, ${sqlMoment('$3', '$4')}, $5) RETURNING appointment_id`,
-                [req.user.user_id, block.availability_id, date, time, reason]
+                `INSERT INTO appointments (student_id, availability_id, appointment_date, duration_minutes, meeting_mode, meeting_platform, meeting_location, reason)
+                 VALUES ($1, $2, ${sqlMoment('$3', '$4')}, $5, $6, $7, $8, $9) RETURNING appointment_id`,
+                [req.user.user_id, block.availability_id, date, time, durationMinutes, meetingMode, meetingPlatform, meetingLocation, reason]
             );
             await client.query(
                 `INSERT INTO appointment_history (appointment_id, changed_by, old_status, new_status) VALUES ($1, $2, NULL, 'pending')`,

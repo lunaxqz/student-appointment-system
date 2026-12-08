@@ -9,6 +9,7 @@ import useLoad from '../../lib/useLoad.js';
 import { appointmentApi, catalogApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
 import { ACTIVE, f12, ymd } from '../../lib/utils.js';
+import { durationLabel, formatVenue, timeRange, venueBadgeText } from '../../lib/meetingFormat.js';
 import { fullDate, sortAppointments } from './logic.js';
 
 const PAGE_SIZE = 5;
@@ -113,8 +114,19 @@ export default function StudentAppointments({ mode }) {
                         </div>
                       </div>
                     </td>
-                    <td>{a.service.name}</td>
-                    <td><b>{fullDate(a.date)}</b><div className="text-muted text-small">{f12(a.time)}</div></td>
+                    <td>
+                      {a.service.name}
+                      <div className="venue-meta">
+                        <span className={'venue-pill ' + (a.meeting_mode === 'online' ? 'venue-online' : 'venue-inperson')}>
+                          {venueBadgeText(a)}
+                        </span>
+                        {a.meeting_location && <span className="text-muted text-small">{a.meeting_location}</span>}
+                      </div>
+                    </td>
+                    <td>
+                      <b>{fullDate(a.date)}</b>
+                      <div className="text-muted text-small">{timeRange(a.time, a.duration_minutes)} · {durationLabel(a.duration_minutes)}</div>
+                    </td>
                     <td>
                       <StatusPill status={a.status} />
                       {a.status === 'rejected' && (

@@ -109,6 +109,70 @@
   border-radius: 99px;
 }
 
+/* Meeting duration & venue/platform controls */
+
+.duration-picker {
+  margin: 14px 0 18px;
+}
+
+.venue-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.venue-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px 14px;
+  text-align: left;
+  font: inherit;
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.venue-mode-card:hover {
+  border-color: var(--color-primary);
+}
+
+.venue-mode-card.active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-light);
+}
+
+.venue-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.venue-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 99px;
+}
+
+.venue-inperson {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.venue-online {
+  color: #1e40af;
+  background: #dbeafe;
+}
+
 .status-pill::before {
   content: '';
   width: 6px;

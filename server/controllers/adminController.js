@@ -28,6 +28,7 @@ const toUser = (r) => ({
 
 const APPOINTMENT_SELECT = `
     SELECT a.appointment_id, a.status, a.reason, a.rejection_reason, a.appointment_date, a.created_at,
+           a.duration_minutes, a.meeting_mode, a.meeting_platform, a.meeting_location,
            s.user_id AS student_id, s.full_name AS student_name,
            f.user_id AS staff_id,   f.full_name AS staff_name, f.college AS staff_college, f.dept AS staff_dept,
            sv.service_id, sv.service_name
@@ -43,6 +44,10 @@ const toAppointment = (r) => ({
     status: r.status,
     reason: r.reason,
     rejection_reason: r.rejection_reason || null,
+    duration_minutes: r.duration_minutes || 30,
+    meeting_mode: r.meeting_mode || 'in_person',
+    meeting_platform: r.meeting_platform || '',
+    meeting_location: r.meeting_location || '',
     date: r.appointment_date,
     created_at: r.created_at,
     student: { id: r.student_id, name: r.student_name },

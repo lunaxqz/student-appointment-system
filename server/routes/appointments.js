@@ -17,6 +17,10 @@ router.post('/', authenticate, requireRole('student'), validate([
     body('service_id').isInt({ min: 1 }).withMessage('Choose a service.'),
     body('date').custom(isDate).withMessage('Choose a valid date.'),
     body('time').custom(isTime).withMessage('Choose a valid time.'),
+    body('duration_minutes').optional().isInt().toInt().isIn([30, 60]).withMessage('Duration must be 30 or 60 minutes.'),
+    body('meeting_mode').optional().isIn(['in_person', 'online']).withMessage('Choose either In-Person or Online.'),
+    body('meeting_platform').optional({ values: 'null' }).isString().trim().isLength({ max: 100 }).withMessage('Platform is limited to 100 characters.'),
+    body('meeting_location').optional({ values: 'null' }).isString().trim().isLength({ max: 200 }).withMessage('Venue / location is limited to 200 characters.'),
     body('reason').optional({ values: 'null' }).isString().isLength({ max: 1000 }).withMessage('The reason is limited to 1000 characters.'),
 ]), c.book);
 
