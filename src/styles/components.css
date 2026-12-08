@@ -230,6 +230,74 @@
   }
 }
 
+/* Faculty profile modal (weekly hours + live available times by day) */
+
+.profile-modal {
+  max-width: 640px;
+}
+
+.profile-modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.profile-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.profile-section h3 {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+  margin-bottom: 10px;
+}
+
+.weekly-hours-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.weekly-hours-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  font-size: 13px;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.weekly-day {
+  font-weight: 700;
+  color: var(--color-primary-dark);
+}
+
+.profile-day-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.profile-slots-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.profile-time-grid {
+  margin-bottom: 10px;
+}
+
 /* Rows of form fields */
 
 .form-row {

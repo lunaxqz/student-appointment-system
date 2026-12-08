@@ -25,14 +25,23 @@ export default function Book({ pre }) {
 function BookingWizard({ pre, services, faculty }) {
   const { toast, go } = useApp();
 
-  // Coming from "Book now" on Find Faculty: staff and service are already known
-  const preService = pre ? (faculty.find((f) => f.id === pre)?.service_ids[0] || '') : '';
-  const [step, setStep] = useState(preService ? 3 : 1);
+  // Coming from "Book now" or Faculty Profile Modal on Find Faculty:
+  // `pre` can be a plain staffId or { staffId, serviceId?, date?, time? }.
+  const preObj = pre && typeof pre === 'object' ? pre : (pre ? { staffId: pre } : null);
+  const preStaff = preObj?.staffId ? faculty.find((f) => f.id === preObj.staffId) : null;
+  const preService = preObj?.serviceId && preStaff?.service_ids.includes(preObj.serviceId)
+    ? preObj.serviceId
+    : (preStaff?.service_ids[0] || '');
+  const preDate = preService && preObj?.date ? preObj.date : '';
+  const preTime = preDate && preObj?.time ? preObj.time : '';
+  const initialStep = preService ? (preDate && preTime ? 4 : 3) : 1;
+
+  const [step, setStep] = useState(initialStep);
   const [serviceId, setServiceId] = useState(preService || '');
-  const [staffId, setStaffId] = useState(preService ? pre : '');
+  const [staffId, setStaffId] = useState(preService ? preStaff.id : '');
   const [collegeFilter, setCollegeFilter] = useState('');
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('');
+  const [date, setDate] = useState(preDate);
+  const [time, setTime] = useState(preTime);
   const [reason, setReason] = useState('');
   const [booked, setBooked] = useState(null);
   const [submitting, setSubmitting] = useState(false);

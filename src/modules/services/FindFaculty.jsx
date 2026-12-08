@@ -5,9 +5,10 @@ import Avatar from '../../components/Avatar.jsx';
 import LoadState from '../../components/LoadState.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { catalogApi } from '../../lib/endpoints.js';
-import { DAYS, f12, ymd } from '../../lib/utils.js';
+import { f12, ymd } from '../../lib/utils.js';
 import { collegeCode, WMSU_COLLEGES, WMSU_OFFICES } from '../../lib/wmsuCatalog.js';
 import { dayLabel } from '../appointments/logic.js';
+import FacultyProfileModal from './FacultyProfileModal.jsx';
 
 export default function FindFaculty({ setPre }) {
   const { go } = useApp();
@@ -16,7 +17,7 @@ export default function FindFaculty({ setPre }) {
   const [college, setCollege] = useState('');
   const [service, setService] = useState('');
   const [availability, setAvailability] = useState('');
-  const [openProfile, setOpenProfile] = useState('');
+  const [profileUserId, setProfileUserId] = useState(null);
 
   if (!data) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading faculty…" /></div>;
   const [faculty, services] = data;
@@ -97,7 +98,6 @@ export default function FindFaculty({ setPre }) {
 
       <div className="faculty-grid">
         {list.map(({ user, serviceIds, next }) => {
-          const days = user.weekdays.map((w) => DAYS[w]);
           const code = collegeCode(user.college);
           return (
             <div className="card faculty-card" key={user.id}>
@@ -119,14 +119,6 @@ export default function FindFaculty({ setPre }) {
               <p className="text-small">{user.bio || 'Provides student-centered guidance through individual appointments.'}</p>
               <div className="tag-list">{serviceIds.map((i) => <span className="tag" key={i}>{serviceName(i)}</span>)}</div>
 
-              {openProfile === user.id && (
-                <div className="profile-details text-small">
-                  <div><b>College / Office:</b> {user.college || '—'}</div>
-                  <div><b>Department / Unit:</b> {user.dept || '—'}</div>
-                  <div><b>Available on:</b> {days.join(', ') || 'No schedule yet'}</div>
-                </div>
-              )}
-
               <div className="faculty-next">
                 <Icon name="calendar" />
                 <div>
@@ -135,14 +127,31 @@ export default function FindFaculty({ setPre }) {
                 </div>
               </div>
               <div className="faculty-actions">
-                <button className="button" onClick={() => setOpenProfile(openProfile === user.id ? '' : user.id)}>View profile</button>
-                <button className="button button-primary" onClick={() => { setPre(user.id); go('book'); }}>Book now</button>
+                <button className="button" onClick={() => setProfileUserId(user.id)}>View profile</button>
+                <button className="button button-primary" onClick={() => { setPre({ staffId: user.id }); go('book'); }}>Book now</button>
               </div>
             </div>
           );
         })}
       </div>
       {!list.length && <p className="text-muted">No one matches. Clear the filters and try again.</p>}
+
+      {profileUserId && (() => {
+        const selected = faculty.find((u) => u.id === profileUserId);
+        if (!selected) return null;
+        return (
+          <FacultyProfileModal
+            user={selected}
+            services={services}
+            onClose={() => setProfileUserId(null)}
+            onBookSlot={(booking) => {
+              setProfileUserId(null);
+              setPre(booking);
+              go('book');
+            }}
+          />
+        );
+      })()}
     </>
   );
 }

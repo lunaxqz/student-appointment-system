@@ -79,8 +79,12 @@ async function listFaculty(req, res) {
     let taken = new Map();
     if (staffIds.length) {
         const blocks = await pool.query(
-            `SELECT staff_id, weekday, to_char(start_clock, 'HH24:MI') AS start, to_char(end_clock, 'HH24:MI') AS end
-             FROM availability WHERE staff_id = ANY($1::int[]) AND is_available`,
+            `SELECT av.staff_id, av.service_id, sv.service_name, av.weekday,
+                    to_char(av.start_clock, 'HH24:MI') AS start, to_char(av.end_clock, 'HH24:MI') AS end
+             FROM availability av
+             JOIN services sv ON sv.service_id = av.service_id AND sv.is_active
+             WHERE av.staff_id = ANY($1::int[]) AND av.is_available
+             ORDER BY av.weekday, av.start_clock`,
             [staffIds]
         );
         blocks.rows.forEach((b) => { if (!blocksByStaff.has(b.staff_id)) blocksByStaff.set(b.staff_id, []); blocksByStaff.get(b.staff_id).push(b); });
@@ -88,15 +92,19 @@ async function listFaculty(req, res) {
     }
 
     const items = rows.map((r) => {
-        const days = slotsForRange({ blocks: blocksByStaff.get(r.user_id) || [], taken: taken.get(r.user_id) || new Set(), from: now.date, days: SLOT_WINDOW_DAYS, now });
+        const staffBlocks = blocksByStaff.get(r.user_id) || [];
+        const days = slotsForRange({ blocks: staffBlocks, taken: taken.get(r.user_id) || new Set(), from: now.date, days: SLOT_WINDOW_DAYS, now });
         let next = null;
         for (const day of days) {
             const open = day.slots.find((s) => !s.busy);
             if (open) { next = { date: day.date, time: open.time }; break; }
         }
+        const weekly_hours = staffBlocks.map((b) => ({
+            weekday: b.weekday, start: b.start, end: b.end, service_id: b.service_id, service_name: b.service_name,
+        }));
         return {
             id: r.user_id, name: r.full_name, title: r.title, college: r.college, dept: r.dept, bio: r.bio,
-            service_ids: r.service_ids, weekdays: r.weekdays, next_open: next,
+            service_ids: r.service_ids, weekdays: r.weekdays, weekly_hours, next_open: next,
         };
     });
     res.json({ items });
