@@ -12,7 +12,15 @@ const MIGRATIONS = [
 ];
 
 async function ensureSchema() {
-    const dir = path.resolve(__dirname, '../../db/migrations');
+    const dbDir = path.resolve(__dirname, '../../db');
+    const { rows } = await pool.query("SELECT to_regclass('public.users') AS tbl");
+    if (!rows[0]?.tbl) {
+        const schemaSql = fs.readFileSync(path.join(dbDir, 'schema.sql'), 'utf8');
+        await pool.query(schemaSql);
+        console.log('Initialized fresh database schema from db/schema.sql.');
+    }
+
+    const dir = path.join(dbDir, 'migrations');
     for (const file of MIGRATIONS) {
         const sql = fs.readFileSync(path.join(dir, file), 'utf8');
         await pool.query(sql);

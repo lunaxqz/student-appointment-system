@@ -6,8 +6,8 @@ const pool = require('../db');
 
 const DEMO_ADMIN = { name: 'Alex Admin', email: 'admin@wmsu.edu.ph', password: 'admin123' };
 
-async function ensureDemoAdmin() {
-    if (process.env.NODE_ENV === 'production') return false;
+async function ensureDemoAdmin({ force = false } = {}) {
+    if (process.env.NODE_ENV === 'production' && !force) return false;
 
     const existing = await pool.query("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1");
     if (existing.rows.length) return false;

@@ -2,6 +2,7 @@
 // Usage:  node scripts/create-admin.js "Full Name" admin@example.com "a-strong-password"
 const bcrypt = require('bcryptjs');
 const pool = require('../db');
+const ensureSchema = require('../utils/ensureSchema');
 
 async function main() {
     const [fullName, emailArg, password] = process.argv.slice(2);
@@ -15,6 +16,8 @@ async function main() {
         process.exitCode = 1;
         return;
     }
+
+    await ensureSchema();
 
     const email = emailArg.trim().toLowerCase();
     const hash = await bcrypt.hash(password, 10);

@@ -8,6 +8,7 @@ const bcrypt = require('bcryptjs');
 const pool = require('../db');
 const withTransaction = require('../utils/transaction');
 const ensureDemoAdmin = require('../utils/demoAdmin');
+const ensureSchema = require('../utils/ensureSchema');
 
 const SERVICES = [
     ['Academic Advising', 'Course planning, thesis guidance and academic standing.'],
@@ -86,9 +87,13 @@ const STAFF = [
 ];
 
 async function main() {
-    if (process.env.NODE_ENV === 'production') throw new Error('Refusing to add demo accounts in production.');
+    const force = process.argv.includes('--force');
+    if (process.env.NODE_ENV === 'production' && !force) {
+        throw new Error('Refusing to add demo accounts in production. Pass --force to override.');
+    }
 
-    await ensureDemoAdmin();
+    await ensureSchema();
+    await ensureDemoAdmin({ force });
     const staffHash = await bcrypt.hash('staff123', 10);
     const studentHash = await bcrypt.hash('student123', 10);
 

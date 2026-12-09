@@ -2,6 +2,8 @@
    role-adaptive geometry (student / staff / admin), and colorblind-safe status colors. */
 
 :root {
+  color-scheme: light;
+
   /* Redesign core palette */
   --bg: #fff8f6;
   --sf: #ffffff;
@@ -10,6 +12,11 @@
   --mut: #85696d;
   --line: #ecd9d5;
   --lipc: #e3cdc8;
+
+  /* Custom scrollbar palette */
+  --scroll-thumb: #dec4be;
+  --scroll-thumb-hover: #c99ca2;
+  --scroll-thumb-active: var(--brand);
 
   --brand: #c62d3b;
   --brandd: #8f1d29;
@@ -86,6 +93,8 @@
 /* Warm espresso-burgundy dark mode */
 :root.dark,
 :root[data-theme="dark"] {
+  color-scheme: dark;
+
   --bg: #1c1315;
   --sf: #281b1e;
   --sf2: #33232a;
@@ -93,6 +102,10 @@
   --mut: #bba1a4;
   --line: #443036;
   --lipc: #150d0f;
+
+  --scroll-thumb: #533a42;
+  --scroll-thumb-hover: #73515c;
+  --scroll-thumb-active: var(--brand);
 
   --brand: #d83b4a;
   --brandd: #9a1f2c;

@@ -119,3 +119,52 @@ textarea:focus {
     font-size: 25px;
   }
 }
+
+/* Custom WMSU Book scrollbars (floating warm rose / burgundy pills) */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--scroll-thumb);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scroll-thumb-hover);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--scroll-thumb-active);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Sleeker scrollbars inside compact panels and horizontal strips */
+.sidebar::-webkit-scrollbar,
+.directory-list::-webkit-scrollbar,
+.au-drawer::-webkit-scrollbar,
+.days::-webkit-scrollbar,
+.profile-day-strip::-webkit-scrollbar,
+.week-scroll::-webkit-scrollbar,
+.table-wrap::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+/* Firefox fallback (scoped so Chromium keeps rounded ::-webkit-scrollbar pills) */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
+}
