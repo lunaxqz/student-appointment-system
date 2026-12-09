@@ -4,6 +4,7 @@ import { SESSION_EXPIRED_EVENT, getToken, setToken } from './lib/api.js';
 import { adminApi, authApi } from './lib/endpoints.js';
 import Sidebar from './components/Sidebar.jsx';
 import Topbar from './components/Topbar.jsx';
+import ConfirmModal from './components/ConfirmModal.jsx';
 import Auth from './modules/auth/Auth.jsx';
 import Landing from './modules/auth/Landing.jsx';
 import FindFaculty from './modules/services/FindFaculty.jsx';
@@ -19,20 +20,36 @@ import Users from './modules/admin/Users.jsx';
 import ManageAppointments from './modules/admin/ManageAppointments.jsx';
 import Settings from './modules/admin/Settings.jsx';
 
-// Role-based navigation: [page key, label, icon]. A role can only reach pages listed for it.
+// Role-based navigation: [page key, label, icon].
 const NAV = {
-  student: [['dashboard', 'Dashboard', 'dashboard'], ['find', 'Find Faculty', 'search'], ['book', 'Book Appointment', 'calendar'], ['mine', 'My Appointments', 'calendarCheck'], ['history', 'Appointment History', 'history']],
-  staff: [['dashboard', 'Dashboard', 'dashboard'], ['requests', 'Appointment Requests', 'inbox'], ['schedule', 'Schedule', 'calendar'], ['history', 'Appointment History', 'history']],
-  admin: [['dashboard', 'Dashboard', 'dashboard'], ['users', 'Manage Users', 'users'], ['schedules', 'Manage Schedules', 'clock'], ['appts', 'Manage Appointments', 'calendarCheck']],
+  student: [
+    ['dashboard', 'Home', 'dashboard'],
+    ['book', 'Book', 'calendar'],
+    ['mine', 'Meetings', 'calendarCheck'],
+    ['find', 'Professors', 'search'],
+    ['history', 'History', 'history'],
+  ],
+  staff: [
+    ['dashboard', 'Home', 'dashboard'],
+    ['requests', 'Requests', 'inbox'],
+    ['book', 'Book', 'calendar'],
+    ['schedule', 'Open hours', 'clock'],
+    ['find', 'Professors', 'search'],
+    ['history', 'History', 'history'],
+  ],
+  admin: [
+    ['dashboard', 'Overview', 'dashboard'],
+    ['users', 'Users', 'users'],
+    ['schedules', 'Schedules', 'clock'],
+    ['appts', 'Appointments', 'calendarCheck'],
+  ],
 };
-// Extra links shown under the main menu, next to Log out.
-const NAV_FOOTER = { admin: [['settings', 'Settings', 'settings']] };
-const BRAND = { admin: 'Student Appointment' };
-const PORTAL_LABEL = { student: 'Student portal', staff: 'Faculty portal', admin: 'Admin portal' };
+
+const PORTAL_LABEL = { student: 'Student', staff: 'Faculty', admin: 'Admin' };
 const ROLE_LABEL = { student: 'Student', staff: 'Faculty member', admin: 'Administrator' };
 
 export default function App() {
-  const [me, setMe] = useState(null); // the signed-in user, as returned by the server: { id, name, email, role }
+  const [me, setMe] = useState(null);
   const [restoring, setRestoring] = useState(() => Boolean(getToken()));
   const [page, setPage] = useState('dashboard');
   const [pre, setPre] = useState('');
@@ -41,31 +58,49 @@ export default function App() {
   const [pendingCount, setPendingCount] = useState(0);
   const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState('in');
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('wmsu-theme');
+      if (saved === 'dark' || saved === 'light') return saved === 'dark';
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches || false;
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    document.documentElement.dataset.theme = darkMode ? 'dark' : 'light';
+    try { localStorage.setItem('wmsu-theme', darkMode ? 'dark' : 'light'); } catch { /* ignore */ }
+  }, [darkMode]);
+
+  useEffect(() => {
+    document.documentElement.dataset.role = me?.role || 'student';
+  }, [me?.role]);
 
   const toast = (t) => { setMsg(t); setTimeout(() => setMsg(''), 3000); };
   const go = (p, why = '') => { if (p !== 'book') setPre(''); setIntent(why); setPage(p); };
   const signedIn = (token, user) => { setToken(token); setMe(user); go('dashboard'); };
-  const logout = () => { setToken(null); setMe(null); setShowAuth(false); };
+  const requestLogout = () => setConfirmLogout(true);
+  const logout = () => { setConfirmLogout(false); setToken(null); setMe(null); setShowAuth(false); };
 
-  // Reopening the tab keeps the user signed in as long as the server still accepts the token.
   useEffect(() => {
     if (!getToken()) return undefined;
     const controller = new AbortController();
     authApi.me(controller.signal)
       .then(setMe)
-      .catch(() => { /* a rejected token is cleared by the API client */ })
+      .catch(() => { /* rejected token is cleared by the API client */ })
       .finally(() => { if (!controller.signal.aborted) setRestoring(false); });
     return () => controller.abort();
   }, []);
 
-  // The API client fires this when the server rejects the token (expired, or the account was deactivated).
   useEffect(() => {
     const onExpired = () => { setMe(null); toast('Your session ended. Please sign in again.'); };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, []);
 
-  // The admin bell shows how many requests are waiting; refresh the number whenever the admin changes page.
   const isAdmin = me?.role === 'admin';
   useEffect(() => {
     if (!isAdmin) return undefined;
@@ -75,7 +110,7 @@ export default function App() {
   }, [isAdmin, page]);
 
   if (restoring) return <p style={{ padding: 30 }}>Loading…</p>;
-  const ctx = { me, toast, go, intent };
+  const ctx = { me, setMe, toast, go, intent, darkMode, setDarkMode };
   const Toast = msg && <div className="toast">{msg}</div>;
 
   if (!me) {
@@ -88,7 +123,7 @@ export default function App() {
       <AppContext.Provider value={ctx}>
         {showAuth
           ? <Auth onSignedIn={signedIn} onBack={() => setShowAuth(false)} initialMode={authMode} />
-          : <Landing onAuth={openAuth} />}
+          : <Landing onAuth={openAuth} darkMode={darkMode} onToggleDark={() => setDarkMode((d) => !d)} />}
         {Toast}
       </AppContext.Provider>
     );
@@ -96,32 +131,67 @@ export default function App() {
 
   const pages = {
     student: {
-      dashboard: <StudentDashboard />,
+      dashboard: <StudentDashboard setPre={setPre} />,
       find: <FindFaculty setPre={setPre} />,
       book: <Book pre={pre} />,
       mine: <StudentAppointments mode="mine" />,
       history: <StudentAppointments mode="history" />,
+      settings: <Settings />,
     },
     staff: {
       dashboard: <StaffDashboard />,
       requests: <StaffAppointments mode="requests" />,
-      schedule: <Schedule staffId={me.id} title="Schedule" subtitle="Manage availability and review confirmed appointments." />,
+      find: <FindFaculty setPre={setPre} />,
+      book: <Book pre={pre} />,
+      schedule: <Schedule staffId={me.id} title="Open hours" subtitle="Manage availability and review confirmed appointments." />,
       history: <StaffAppointments mode="history" />,
+      settings: <Settings />,
     },
-    admin: { dashboard: <Dashboard />, users: <Users />, schedules: <ManageSchedules />, appts: <ManageAppointments />, settings: <Settings /> },
+    admin: {
+      dashboard: <Dashboard />,
+      users: <Users />,
+      schedules: <ManageSchedules />,
+      appts: <ManageAppointments />,
+      settings: <Settings />,
+    },
   };
-  const footerItems = NAV_FOOTER[me.role] || [];
-  const title = ([...NAV[me.role], ...footerItems].find(([key]) => key === page) || NAV[me.role][0])[1];
+
+  const title = page === 'settings'
+    ? 'Settings'
+    : (NAV[me.role].find(([key]) => key === page) || NAV[me.role][0])[1];
   const notifications = isAdmin ? { count: pendingCount, onClick: () => go('appts') } : undefined;
 
   return (
     <AppContext.Provider value={ctx}>
-      <div className={'app-layout' + (isAdmin ? ' theme-admin' : '')}>
-        <Sidebar items={NAV[me.role]} footerItems={footerItems} brand={BRAND[me.role]} page={page} onNavigate={go} portalLabel={PORTAL_LABEL[me.role]} onLogout={logout} showHelp={me.role === 'student' || isAdmin} />
+      <div className={'app-layout' + (isAdmin ? ' theme-admin' : '')} data-role={me.role}>
+        <Sidebar
+          items={NAV[me.role]}
+          page={page}
+          onNavigate={go}
+          portalLabel={PORTAL_LABEL[me.role]}
+          onLogout={requestLogout}
+        />
         <div className="app-body">
-          <Topbar title={title} user={me} roleLabel={ROLE_LABEL[me.role]} onLogout={logout} notifications={notifications} />
+          <Topbar
+            title={title}
+            user={me}
+            roleLabel={ROLE_LABEL[me.role]}
+            portalLabel={PORTAL_LABEL[me.role]}
+            notifications={notifications}
+            onSettings={() => go('settings')}
+          />
           <main className="main-content">{pages[me.role][page] || pages[me.role].dashboard}</main>
         </div>
+        {confirmLogout && (
+          <ConfirmModal
+            title="Log out of your account?"
+            message="You will need to sign in again with your WMSU account to manage appointments."
+            confirmLabel="Yes, log out"
+            danger
+            onCancel={() => setConfirmLogout(false)}
+            onConfirm={logout}
+          />
+        )}
         {Toast}
       </div>
     </AppContext.Provider>

@@ -22,41 +22,65 @@ const SERVICES = [
 
 // `offers` lists every service the person provides, each with its own weekly blocks.
 const STAFF = [
-    { name: 'Dr. Maria Reyes', email: 'reyes@wmsu.edu.ph', title: 'Associate Professor', dept: 'College of Computing',
-      bio: 'Thesis advising and academic planning.',
+    { name: 'Dr. Maria Reyes', email: 'reyes@wmsu.edu.ph', title: 'Associate Professor',
+      college: 'College of Computing Studies', dept: 'Department of Computer Science',
+      bio: 'Thesis advising, research mentoring, and academic planning for BSCS & BSIT students.',
       offers: { 'Academic Advising': [[1, '09:00', '12:00'], [3, '13:00', '16:00']] } },
-    { name: 'Mr. Jun Santos', email: 'santos@wmsu.edu.ph', title: 'Registrar Officer', dept: 'Registrar’s Office',
-      bio: 'Enrollment, records and clearance.',
+    { name: 'Mr. Jun Santos', email: 'santos@wmsu.edu.ph', title: 'Registrar Officer',
+      college: 'Office of the University Registrar', dept: 'Enrollment & Records Division',
+      bio: 'Enrollment, academic records, and university clearance.',
       offers: { 'Registrar Services': [[2, '09:00', '11:30'], [4, '09:00', '11:30']] } },
-    { name: 'Ms. Lea Cruz', email: 'cruz@wmsu.edu.ph', title: 'Guidance Counselor', dept: 'Student Affairs',
-      bio: 'Confidential counseling and wellness.',
+    { name: 'Ms. Lea Cruz', email: 'cruz@wmsu.edu.ph', title: 'Guidance Counselor',
+      college: 'Office of Student Affairs', dept: 'Guidance and Counseling Center',
+      bio: 'Confidential counseling, academic adjustment, and student wellness.',
       offers: { 'Counseling': [[1, '10:00', '12:00'], [5, '13:00', '15:00']] } },
 
-    { name: 'Prof. Antonio Dela Cruz', email: 'delacruz@wmsu.edu.ph', title: 'Professor', dept: 'College of Engineering',
-      bio: 'Engineering curriculum, subject loads and shifting programs.',
+    { name: 'Prof. Antonio Dela Cruz', email: 'delacruz@wmsu.edu.ph', title: 'Professor',
+      college: 'College of Engineering', dept: 'Department of Civil Engineering',
+      bio: 'Engineering curriculum advising, subject loads, and shifting programs.',
       offers: { 'Academic Advising': [[2, '13:00', '16:00'], [4, '13:00', '16:00']] } },
-    { name: 'Dr. Carmela Villanueva', email: 'villanueva@wmsu.edu.ph', title: 'Assistant Professor', dept: 'College of Business',
-      bio: 'Academic advising for business students and career coaching for graduating batches.',
+    { name: 'Dr. Carmela Villanueva', email: 'villanueva@wmsu.edu.ph', title: 'Assistant Professor',
+      college: 'College of Liberal Arts', dept: 'Department of Accountancy and Economics',
+      bio: 'Academic advising for CLA students and career coaching for graduating batches.',
       offers: { 'Academic Advising': [[3, '09:00', '12:00']], 'Career Services': [[5, '09:00', '12:00']] } },
-    { name: 'Ms. Rhea Mendoza', email: 'mendoza@wmsu.edu.ph', title: 'Records Evaluator', dept: 'Registrar’s Office',
-      bio: 'Transcript requests, grade corrections and diploma processing.',
+    { name: 'Prof. Clarissa Navarro', email: 'navarro@wmsu.edu.ph', title: 'Clinical Instructor',
+      college: 'College of Nursing', dept: 'Department of Nursing',
+      bio: 'BSN clinical placement advising, RLE schedules, and academic standing.',
+      offers: { 'Academic Advising': [[2, '09:00', '12:00'], [4, '13:00', '16:00']] } },
+    { name: 'Dr. Eduardo Tan', email: 'tan@wmsu.edu.ph', title: 'Professor',
+      college: 'College of Science and Mathematics', dept: 'Department of Biology & Chemistry',
+      bio: 'Undergraduate thesis advising, laboratory safety, and science electives.',
+      offers: { 'Academic Advising': [[1, '13:00', '16:00'], [5, '09:00', '12:00']] } },
+    { name: 'Prof. Marisol Enriquez', email: 'enriquez@wmsu.edu.ph', title: 'Associate Professor',
+      college: 'College of Teacher Education', dept: 'Department of Secondary Education',
+      bio: 'Practice teaching advising, BEED/BSED major selection, and LET preparation.',
+      offers: { 'Academic Advising': [[2, '10:00', '12:00'], [4, '10:00', '12:00']] } },
+    { name: 'Ms. Rhea Mendoza', email: 'mendoza@wmsu.edu.ph', title: 'Records Evaluator',
+      college: 'Office of the University Registrar', dept: 'Transcript & Credentials Unit',
+      bio: 'Transcript requests, grade corrections, and diploma processing.',
       offers: { 'Registrar Services': [[1, '13:00', '16:00'], [3, '09:00', '11:30'], [5, '09:00', '11:30']] } },
-    { name: 'Mr. Paolo Garcia', email: 'garcia@wmsu.edu.ph', title: 'Financial Aid Officer', dept: 'Office of Student Financial Assistance',
-      bio: 'Scholarships, tuition discounts and installment arrangements.',
+    { name: 'Mr. Paolo Garcia', email: 'garcia@wmsu.edu.ph', title: 'Financial Aid Officer',
+      college: 'Office of Student Financial Assistance', dept: 'Scholarships & Grants Unit',
+      bio: 'Scholarships, tuition discounts, and installment arrangements.',
       offers: { 'Financial Aid': [[1, '09:00', '12:00'], [2, '13:00', '16:00'], [4, '09:00', '12:00']] } },
-    { name: 'Ms. Isabel Ramos', email: 'ramos@wmsu.edu.ph', title: 'University Librarian', dept: 'University Library',
-      bio: 'Research consultations, thesis repository and library accounts.',
+    { name: 'Ms. Isabel Ramos', email: 'ramos@wmsu.edu.ph', title: 'University Librarian',
+      college: 'University Library', dept: 'Research & Readers Services',
+      bio: 'Research consultations, thesis repository, and library accounts.',
       offers: { 'Library Services': [[2, '09:00', '12:00'], [4, '13:00', '16:00']], 'IT Help Desk': [[6, '09:00', '11:00']] } },
-    { name: 'Mr. Daniel Aquino', email: 'aquino@wmsu.edu.ph', title: 'Systems Administrator', dept: 'Information Technology Office',
-      bio: 'Portal logins, campus email and Wi-Fi troubleshooting.',
+    { name: 'Mr. Daniel Aquino', email: 'aquino@wmsu.edu.ph', title: 'Systems Administrator',
+      college: 'Information Technology Office', dept: 'Systems & Network Support',
+      bio: 'Portal logins, campus email, and Wi-Fi troubleshooting.',
       offers: { 'IT Help Desk': [[1, '13:00', '16:00'], [3, '13:00', '16:00'], [5, '09:00', '12:00']] } },
-    { name: 'Dr. Sofia Bautista', email: 'bautista@wmsu.edu.ph', title: 'University Physician', dept: 'Health Services Unit',
-      bio: 'General consultations, health clearances and medical certificates.',
+    { name: 'Dr. Sofia Bautista', email: 'bautista@wmsu.edu.ph', title: 'University Physician',
+      college: 'University Health Services Unit', dept: 'Campus Medical Clinic',
+      bio: 'General consultations, health clearances, and medical certificates.',
       offers: { 'Health Services': [[1, '08:00', '11:00'], [3, '08:00', '11:00'], [5, '14:00', '16:30']] } },
-    { name: 'Mr. Ramon Lim', email: 'lim@wmsu.edu.ph', title: 'Career Development Officer', dept: 'Career and Placement Office',
-      bio: 'Resume clinics, mock interviews and internship placement.',
+    { name: 'Mr. Ramon Lim', email: 'lim@wmsu.edu.ph', title: 'Career Development Officer',
+      college: 'Career and Placement Office', dept: 'Student Career Development',
+      bio: 'Resume clinics, mock interviews, and internship placement.',
       offers: { 'Career Services': [[2, '10:00', '12:00'], [4, '14:00', '17:00']] } },
-    { name: 'Mr. Miguel Flores', email: 'flores@wmsu.edu.ph', title: 'Guidance Counselor', dept: 'Student Affairs',
+    { name: 'Mr. Miguel Flores', email: 'flores@wmsu.edu.ph', title: 'Guidance Counselor',
+      college: 'Office of Student Affairs', dept: 'Guidance and Counseling Center',
       bio: 'Peer and stress counseling, with extended Wednesday hours.',
       offers: { 'Counseling': [[3, '09:00', '12:00'], [5, '09:00', '11:00']] } },
 ];
@@ -84,9 +108,10 @@ async function main() {
 
         for (const s of STAFF) {
             const created = await client.query(
-                `INSERT INTO users (full_name, email, password_hash, role, title, dept, bio) VALUES ($1, $2, $3, 'staff', $4, $5, $6)
+                `INSERT INTO users (full_name, email, password_hash, role, title, college, dept, bio)
+                 VALUES ($1, $2, $3, 'staff', $4, $5, $6, $7)
                  ON CONFLICT (email) DO NOTHING RETURNING user_id`,
-                [s.name, s.email, staffHash, s.title, s.dept, s.bio]
+                [s.name, s.email, staffHash, s.title, s.college || '', s.dept, s.bio]
             );
             if (!created.rows[0]) continue; // already exists: leave it and its schedule alone
             const staffId = created.rows[0].user_id;
@@ -103,7 +128,8 @@ async function main() {
         }
 
         await client.query(
-            `INSERT INTO users (full_name, email, password_hash, role, student_id, course) VALUES ('Mark Santos', 'marksantos@wmsu.edu.ph', $1, 'student', '2023-00001', 'BS Computer Science')
+            `INSERT INTO users (full_name, email, password_hash, role, student_id, course, college)
+             VALUES ('Mark Santos', 'marksantos@wmsu.edu.ph', $1, 'student', '2023-00001', 'BS Computer Science', 'College of Computing Studies')
              ON CONFLICT (email) DO NOTHING`,
             [studentHash]
         );

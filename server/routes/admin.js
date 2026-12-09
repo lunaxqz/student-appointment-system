@@ -31,6 +31,7 @@ router.post('/users', validate([
     body('password').isString().isLength({ min: 6, max: 72 }).withMessage('Password must be 6 to 72 characters.'),
     body('role').isIn(ROLES).withMessage('Role must be student, staff or admin.'),
     body('title').optional().isString().trim().isLength({ max: 100 }).withMessage('Title is limited to 100 characters.'),
+    body('college').optional().isString().trim().isLength({ max: 150 }).withMessage('College / office is limited to 150 characters.'),
     body('dept').optional().isString().trim().isLength({ max: 100 }).withMessage('Office / department is limited to 100 characters.'),
 ]), c.createUser);
 
@@ -55,6 +56,8 @@ router.patch('/appointments/:id/status', validate([
     body('notes').optional().isString().isLength({ max: 500 }).withMessage('Notes are limited to 500 characters.'),
 ]), c.changeAppointmentStatus);
 
+router.delete('/appointments/:id', validate([id]), c.deleteAppointment);
+
 // ---------- faculty, services and who offers what ----------
 
 router.get('/staff', staff.listStaff);
@@ -62,6 +65,7 @@ router.get('/staff', staff.listStaff);
 router.patch('/staff/:id', validate([
     id,
     body('title').optional().isString().trim().isLength({ max: 100 }).withMessage('Title is limited to 100 characters.'),
+    body('college').optional().isString().trim().isLength({ max: 150 }).withMessage('College / office is limited to 150 characters.'),
     body('dept').optional().isString().trim().isLength({ max: 100 }).withMessage('Office / department is limited to 100 characters.'),
     body('bio').optional().isString().trim().isLength({ max: 1000 }).withMessage('Bio is limited to 1000 characters.'),
 ]), staff.updateProfile);

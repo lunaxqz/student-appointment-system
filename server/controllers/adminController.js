@@ -20,12 +20,17 @@ function pagination(query) {
     return { page, pageSize, offset: (page - 1) * pageSize };
 }
 
-const toUser = (r) => ({ id: r.user_id, full_name: r.full_name, email: r.email, role: r.role, is_active: r.is_active, created_at: r.created_at });
+const toUser = (r) => ({
+    id: r.user_id, full_name: r.full_name, email: r.email, role: r.role,
+    college: r.college || '', dept: r.dept || '', course: r.course || '',
+    is_active: r.is_active, created_at: r.created_at,
+});
 
 const APPOINTMENT_SELECT = `
-    SELECT a.appointment_id, a.status, a.reason, a.appointment_date, a.created_at,
+    SELECT a.appointment_id, a.status, a.reason, a.rejection_reason, a.appointment_date, a.created_at,
+           a.duration_minutes, a.meeting_mode, a.meeting_platform, a.meeting_location,
            s.user_id AS student_id, s.full_name AS student_name,
-           f.user_id AS staff_id,   f.full_name AS staff_name,
+           f.user_id AS staff_id,   f.full_name AS staff_name, f.college AS staff_college, f.dept AS staff_dept,
            sv.service_id, sv.service_name
     FROM appointments a
     JOIN users s         ON s.user_id = a.student_id
@@ -33,17 +38,39 @@ const APPOINTMENT_SELECT = `
     JOIN users f         ON f.user_id = av.staff_id
     JOIN services sv     ON sv.service_id = av.service_id`;
 
-const toAppointment = (r) => ({
+const toAppointment = (r, history = []) => ({
     id: r.appointment_id,
     reference: reference(r.appointment_id),
     status: r.status,
     reason: r.reason,
+    rejection_reason: r.rejection_reason || null,
+    duration_minutes: r.duration_minutes || 30,
+    meeting_mode: r.meeting_mode || 'in_person',
+    meeting_platform: r.meeting_platform || '',
+    meeting_location: r.meeting_location || '',
     date: r.appointment_date,
     created_at: r.created_at,
     student: { id: r.student_id, name: r.student_name },
-    staff: { id: r.staff_id, name: r.staff_name },
+    staff: { id: r.staff_id, name: r.staff_name, college: r.staff_college || '', dept: r.staff_dept || '' },
     service: { id: r.service_id, name: r.service_name },
+    history,
 });
+
+async function historyFor(ids) {
+    const map = new Map(ids.map((id) => [id, []]));
+    if (!ids.length) return map;
+    const { rows } = await pool.query(
+        `SELECT h.history_id, h.appointment_id, h.new_status, h.notes, h.changed_at, u.full_name AS by_name, u.role AS by_role
+         FROM appointment_history h LEFT JOIN users u ON u.user_id = h.changed_by
+         WHERE h.appointment_id = ANY($1::int[]) ORDER BY h.changed_at, h.history_id`,
+        [ids]
+    );
+    rows.forEach((h) => map.get(h.appointment_id).push({
+        id: h.history_id, status: h.new_status, notes: h.notes || null, at: h.changed_at,
+        by: h.by_name ? `${h.by_name} (${h.by_role})` : 'System',
+    }));
+    return map;
+}
 
 // ---------- dashboard ----------
 
@@ -89,7 +116,7 @@ async function listUsers(req, res) {
     const [count, list] = await Promise.all([
         pool.query(`SELECT COUNT(*)::int AS total FROM users ${clause}`, params),
         pool.query(
-            `SELECT user_id, full_name, email, role, is_active, created_at FROM users ${clause}
+            `SELECT user_id, full_name, email, role, college, dept, course, is_active, created_at FROM users ${clause}
              ORDER BY created_at DESC, user_id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
             [...params, pageSize, offset]
         ),
@@ -99,13 +126,14 @@ async function listUsers(req, res) {
 }
 
 async function createUser(req, res) {
-    const { full_name, email, password, role, title, dept } = req.body;
+    const { full_name, email, password, role, title, college, dept } = req.body;
     const password_hash = await bcrypt.hash(password, 10);
     try {
         const { rows } = await pool.query(
-            `INSERT INTO users (full_name, email, password_hash, role, title, dept) VALUES ($1, $2, $3, $4, COALESCE($5, ''), COALESCE($6, ''))
-             RETURNING user_id, full_name, email, role, is_active, created_at`,
-            [full_name.trim(), email.trim().toLowerCase(), password_hash, role, title ?? null, dept ?? null]
+            `INSERT INTO users (full_name, email, password_hash, role, title, college, dept)
+             VALUES ($1, $2, $3, $4, COALESCE($5, ''), COALESCE($6, ''), COALESCE($7, ''))
+             RETURNING user_id, full_name, email, role, college, dept, course, is_active, created_at`,
+            [full_name.trim(), email.trim().toLowerCase(), password_hash, role, title ?? null, college ?? null, dept ?? null]
         );
         res.status(201).json({ user: toUser(rows[0]) });
     } catch (err) {
@@ -141,7 +169,7 @@ async function deleteUser(req, res) {
 
     // Anyone who appears in appointment records is kept for history: deactivate instead of deleting.
     const refs = await pool.query(
-        `SELECT (SELECT COUNT(*) FROM appointments WHERE student_id = $1 OR reviewed_by = $1)::int
+        `SELECT (SELECT COUNT(*) FROM appointments WHERE student_id = $1 OR booked_by = $1 OR reviewed_by = $1)::int
               + (SELECT COUNT(*) FROM appointments a JOIN availability av ON av.availability_id = a.availability_id WHERE av.staff_id = $1)::int
               + (SELECT COUNT(*) FROM appointment_history WHERE changed_by = $1)::int AS total`,
         [id]
@@ -190,16 +218,27 @@ async function listAppointments(req, res) {
         ),
     ]);
 
-    res.json({ items: list.rows.map(toAppointment), page, pageSize, total: count.rows[0].total });
+    const history = await historyFor(list.rows.map((r) => r.appointment_id));
+    res.json({ items: list.rows.map((r) => toAppointment(r, history.get(r.appointment_id))), page, pageSize, total: count.rows[0].total });
 }
 
 async function changeAppointmentStatus(req, res) {
     const id = Number(req.params.id);
     const { status: next, notes } = req.body;
+    const cleanNotes = typeof notes === 'string' ? notes.trim() : '';
+
+    if ((next === 'rejected' || next === 'cancelled') && !cleanNotes) {
+        throw httpError(400, next === 'rejected'
+            ? 'Please provide feedback or a reason before rejecting this appointment.'
+            : 'Please provide a reason before cancelling this appointment.');
+    }
 
     await withTransaction(async (client) => {
         const found = await client.query(
-            'SELECT status, availability_id FROM appointments WHERE appointment_id = $1 FOR UPDATE',
+            `SELECT a.status, a.availability_id, a.appointment_date, a.duration_minutes, av.staff_id
+             FROM appointments a
+             JOIN availability av ON av.availability_id = a.availability_id
+             WHERE a.appointment_id = $1 FOR UPDATE OF a`,
             [id]
         );
         const appt = found.rows[0];
@@ -210,11 +249,16 @@ async function changeAppointmentStatus(req, res) {
         }
 
         if (next === 'approved') {
-            // Lock the time slot so two admins cannot approve competing requests at the same moment.
-            await client.query('SELECT availability_id FROM availability WHERE availability_id = $1 FOR UPDATE', [appt.availability_id]);
+            // Lock the faculty member's row so two admins cannot approve overlapping requests at the same moment.
+            await client.query('SELECT user_id FROM users WHERE user_id = $1 FOR UPDATE', [appt.staff_id]);
             const clash = await client.query(
-                `SELECT 1 FROM appointments WHERE availability_id = $1 AND status = 'approved' AND appointment_id <> $2 LIMIT 1`,
-                [appt.availability_id, id]
+                `SELECT 1 FROM appointments a
+                 JOIN availability av ON av.availability_id = a.availability_id
+                 WHERE av.staff_id = $1 AND a.status = 'approved' AND a.appointment_id <> $2
+                   AND a.appointment_date < ($3::timestamptz + ($4::int * interval '1 minute'))
+                   AND (a.appointment_date + (a.duration_minutes * interval '1 minute')) > $3::timestamptz
+                 LIMIT 1`,
+                [appt.staff_id, id, appt.appointment_date, appt.duration_minutes || 30]
             );
             if (clash.rows.length) throw httpError(409, 'Another appointment is already approved for this time slot.');
         }
@@ -222,21 +266,42 @@ async function changeAppointmentStatus(req, res) {
         const isReview = next === 'approved' || next === 'rejected';
         await client.query(
             `UPDATE appointments
-             SET status = $2,
+             SET status = $2::varchar,
                  reviewed_by = COALESCE($3::int, reviewed_by),
-                 reviewed_at = CASE WHEN $3::int IS NULL THEN reviewed_at ELSE CURRENT_TIMESTAMP END
+                 reviewed_at = CASE WHEN $3::int IS NULL THEN reviewed_at ELSE CURRENT_TIMESTAMP END,
+                 rejection_reason = CASE WHEN $2::varchar = 'rejected' THEN COALESCE(NULLIF($4::text, ''), rejection_reason) ELSE rejection_reason END
              WHERE appointment_id = $1`,
-            [id, next, isReview ? req.user.user_id : null]
+            [id, next, isReview ? req.user.user_id : null, cleanNotes]
         );
         await client.query(
             `INSERT INTO appointment_history (appointment_id, changed_by, old_status, new_status, notes)
              VALUES ($1, $2, $3, $4, $5)`,
-            [id, req.user.user_id, appt.status, next, notes || null]
+            [id, req.user.user_id, appt.status, next, cleanNotes || null]
         );
     });
 
-    const { rows } = await pool.query(`${APPOINTMENT_SELECT} WHERE a.appointment_id = $1`, [id]);
-    res.json({ appointment: toAppointment(rows[0]) });
+    const [{ rows }, history] = await Promise.all([
+        pool.query(`${APPOINTMENT_SELECT} WHERE a.appointment_id = $1`, [id]),
+        historyFor([id]),
+    ]);
+    res.json({ appointment: toAppointment(rows[0], history.get(id)) });
 }
 
-module.exports = { dashboard, listUsers, createUser, updateUser, deleteUser, listAppointments, changeAppointmentStatus, STATUSES };
+async function deleteAppointment(req, res) {
+    const id = Number(req.params.id);
+
+    await withTransaction(async (client) => {
+        const found = await client.query(
+            'SELECT appointment_id FROM appointments WHERE appointment_id = $1 FOR UPDATE',
+            [id]
+        );
+        if (!found.rows[0]) throw httpError(404, 'Appointment not found.');
+
+        await client.query('DELETE FROM appointment_history WHERE appointment_id = $1', [id]);
+        await client.query('DELETE FROM appointments WHERE appointment_id = $1', [id]);
+    });
+
+    res.status(204).end();
+}
+
+module.exports = { dashboard, listUsers, createUser, updateUser, deleteUser, listAppointments, changeAppointmentStatus, deleteAppointment, STATUSES };

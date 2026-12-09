@@ -16,7 +16,10 @@ test('login succeeds with the right password and returns a token without the has
     const res = await api.call('POST', '/api/auth/login', { body: { email: '  ADA@test.edu ', password: 'correct-horse' } });
     assert.equal(res.status, 200);
     assert.ok(res.json.token);
-    assert.deepEqual(res.json.user, { id: 9, name: 'Ada Admin', email: 'ada@test.edu', role: 'admin' });
+    assert.deepEqual(res.json.user, {
+        id: 9, name: 'Ada Admin', email: 'ada@test.edu', role: 'admin',
+        student_id: '', course: '', college: '', dept: '', title: '', bio: '', created_at: null,
+    });
     assert.equal(JSON.stringify(res.json).includes('password'), false);
     assert.equal(db.log[0].params[0], 'ada@test.edu', 'email is trimmed and lower-cased');
 });

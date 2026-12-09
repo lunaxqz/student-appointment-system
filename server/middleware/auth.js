@@ -12,7 +12,7 @@ async function authenticate(req, res, next) {
     if (!payload) throw httpError(401, 'Please sign in to continue.');
 
     const { rows } = await pool.query(
-        'SELECT user_id, full_name, email, role, is_active FROM users WHERE user_id = $1',
+        'SELECT user_id, full_name, email, role, is_active, student_id, course, college, dept, title, bio, created_at FROM users WHERE user_id = $1',
         [payload.sub]
     );
     const user = rows[0];

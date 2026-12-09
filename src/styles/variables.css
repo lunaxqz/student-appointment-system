@@ -1,33 +1,127 @@
-/* Colors and sizes used across the whole app.
-   Red and white theme, inspired by WMSU. */
+/* WMSU Book redesign tokens: warm rose-cream light mode, warm burgundy dark mode,
+   role-adaptive geometry (student / staff / admin), and colorblind-safe status colors. */
 
 :root {
-  /* Brand reds */
-  --color-primary: #b91c1c;
-  --color-primary-hover: #991b1b;
-  --color-primary-dark: #7f1d1d;
-  --color-primary-light: #fdecec;
+  /* Redesign core palette */
+  --bg: #fff8f6;
+  --sf: #ffffff;
+  --sf2: #fdeeea;
+  --ink: #3a2528;
+  --mut: #85696d;
+  --line: #ecd9d5;
+  --lipc: #e3cdc8;
 
-  /* Page and text */
-  --color-background: #faf6f6;
-  --color-surface: #ffffff;
-  --color-text: #2b1d1d;
-  --color-text-muted: #6b5e5e;
-  --color-border: #e8dcdc;
+  --brand: #c62d3b;
+  --brandd: #8f1d29;
+  --brandl: #fde6e7;
+  --gold: #f2b134;
+  --blue: #2f7fd8;
+  --bluel: #e0eefc;
+  --amber: #9a6200;
+  --amberl: #fff1cc;
+  --redt: #b3202c;
+  --redl: #fde0e2;
+  --neu: #6d5d60;
+  --neul: #efe6e4;
 
-  /* Appointment status colors */
-  --color-pending-bg: #fef3c7;
-  --color-pending-text: #92400e;
-  --color-approved-bg: #dbeafe;
-  --color-approved-text: #1e40af;
-  --color-completed-bg: #dcfce7;
-  --color-completed-text: #166534;
-  --color-rejected-bg: #fee2e2;
-  --color-rejected-text: #b91c1c;
-  --color-neutral-bg: #eeeaea;
-  --color-neutral-text: #4b4040;
+  /* Role-adaptive geometry defaults (Student) */
+  --r: 18px;
+  --lipw: 4px;
+  --pad: 20px;
 
-  --radius: 8px;
-  --radius-large: 12px;
+  /* Typography */
+  --fd: 'Bricolage Grotesque', 'Trebuchet MS', system-ui, -apple-system, sans-serif;
+  --fb: 'Nunito', system-ui, -apple-system, sans-serif;
+
+  /* Mapped legacy tokens so all existing modules seamlessly adopt the redesign */
+  --color-primary: var(--brand);
+  --color-primary-hover: #b52432;
+  --color-primary-dark: var(--brandd);
+  --color-primary-border: var(--brandd);
+  --color-primary-shadow: var(--brandd);
+  --color-primary-light: var(--brandl);
+  --color-pastel-red: #df5b67;
+  --color-pastel-red-track: var(--line);
+
+  --color-sky: var(--blue);
+  --color-sky-dark: #1e5aa3;
+  --color-sky-soft: var(--bluel);
+  --color-sky-border: #7cb6f2;
+
+  --color-background: var(--bg);
+  --color-surface: var(--sf);
+  --color-surface-subtle: var(--sf2);
+  --color-surface-alt: var(--sf2);
+  --color-text: var(--ink);
+  --color-text-strong: var(--ink);
+  --color-text-muted: var(--mut);
+  --color-border: var(--line);
+  --color-border-shadow: var(--lipc);
+  --shadow-card: none;
+  --shadow-hover: 0 6px 18px rgba(58, 37, 40, 0.08);
+
+  --font-display: var(--fd);
+  --font-sans: var(--fb);
+
+  /* Colorblind-safe status colors: Confirmed = blue, Declined = red, Waiting = amber */
+  --color-pending-bg: var(--amberl);
+  --color-pending-text: var(--amber);
+  --color-approved-bg: var(--bluel);
+  --color-approved-text: var(--blue);
+  --color-completed-bg: var(--neul);
+  --color-completed-text: var(--neu);
+  --color-rejected-bg: var(--redl);
+  --color-rejected-text: var(--redt);
+  --color-neutral-bg: var(--neul);
+  --color-neutral-text: var(--neu);
+
+  --radius: calc(var(--r) - 4px);
+  --radius-large: var(--r);
   --sidebar-width: 230px;
+
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Warm espresso-burgundy dark mode */
+:root.dark,
+:root[data-theme="dark"] {
+  --bg: #1c1315;
+  --sf: #281b1e;
+  --sf2: #33232a;
+  --ink: #f6e9e7;
+  --mut: #bba1a4;
+  --line: #443036;
+  --lipc: #150d0f;
+
+  --brand: #d83b4a;
+  --brandd: #9a1f2c;
+  --brandl: #3d1a20;
+  --gold: #f2b134;
+  --blue: #5ea8f5;
+  --bluel: #1b2f48;
+  --amber: #f4c460;
+  --amberl: #3b2d12;
+  --redt: #ff9aa2;
+  --redl: #451a20;
+  --neu: #cdb9bb;
+  --neul: #3a2d30;
+
+  --color-primary-hover: #e54c5b;
+  --color-sky-dark: #8bc4ff;
+  --color-sky-border: #3a75b8;
+  --shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* Role-adaptive visual density & corner softness */
+[data-role="staff"] {
+  --r: 14px;
+  --lipw: 3px;
+  --pad: 20px;
+}
+
+[data-role="admin"] {
+  --r: 8px;
+  --lipw: 1px;
+  --pad: 14px;
 }

@@ -10,6 +10,9 @@ const {
     requestResetOtp,
     resetPassword,
     changePassword,
+    requestAccountResetOtp,
+    resetAccountPasswordWithOtp,
+    updateProfile,
 } = require('../controllers/authController');
 
 const router = express.Router();
@@ -59,6 +62,9 @@ router.post(
         body('role').isIn(['student', 'staff']).withMessage('Role must be student or staff.'),
         body('student_id').if(body('role').equals('student')).isString().trim().isLength({ min: 1, max: 30 }).withMessage('Student ID is required (30 characters max).'),
         body('course').if(body('role').equals('student')).isString().trim().isLength({ min: 1, max: 100 }).withMessage('Course is required (100 characters max).'),
+        body('college').optional({ values: 'falsy' }).isString().trim().isLength({ max: 150 }).withMessage('College / office is limited to 150 characters.'),
+        body('dept').optional({ values: 'falsy' }).isString().trim().isLength({ max: 100 }).withMessage('Department is limited to 100 characters.'),
+        body('title').optional({ values: 'falsy' }).isString().trim().isLength({ max: 100 }).withMessage('Title is limited to 100 characters.'),
         otpRule,
     ]),
     register
@@ -88,6 +94,31 @@ router.patch(
         body('new_password').isString().isLength({ min: 6, max: 72 }).withMessage('New password must be 6 to 72 characters.'),
     ]),
     changePassword
+);
+
+router.post('/password/request-otp', authenticate, requestAccountResetOtp);
+
+router.post(
+    '/password/reset-otp',
+    authenticate,
+    validate([
+        otpRule,
+        body('new_password').isString().isLength({ min: 6, max: 72 }).withMessage('New password must be 6 to 72 characters.'),
+    ]),
+    resetAccountPasswordWithOtp
+);
+
+router.patch(
+    '/profile',
+    authenticate,
+    validate([
+        body('full_name').optional().isString().trim().isLength({ min: 1, max: 100 }).withMessage('Full name must be 1 to 100 characters.'),
+        body('college').optional().isString().trim().isLength({ max: 150 }).withMessage('College / office is limited to 150 characters.'),
+        body('dept').optional().isString().trim().isLength({ max: 100 }).withMessage('Department is limited to 100 characters.'),
+        body('title').optional().isString().trim().isLength({ max: 100 }).withMessage('Title is limited to 100 characters.'),
+        body('bio').optional().isString().trim().isLength({ max: 1000 }).withMessage('Bio is limited to 1000 characters.'),
+    ]),
+    updateProfile
 );
 
 module.exports = router;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useApp } from '../../context.jsx';
 import Icon from '../../components/Icons.jsx';
 import LoadState from '../../components/LoadState.jsx';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { scheduleApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
@@ -22,6 +23,8 @@ export default function Schedule({ staffId, title, subtitle, children }) {
   const [weekStart, setWeekStart] = useState(mondayOf(new Date()));
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState(null);
+  const [removing, setRemoving] = useState(false);
   const [form, setForm] = useState({ weekday: 1, start: '09:00', end: '12:00', service_id: '' });
 
   // Availability repeats weekly; booked appointments are loaded for the week on screen.
@@ -46,7 +49,7 @@ export default function Schedule({ staffId, title, subtitle, children }) {
     top: ((tm(start) - startHour * 60) / 60) * ROW_HEIGHT,
     height: ((tm(end) - tm(start)) / 60) * ROW_HEIGHT - 2,
   });
-  const endTime = (time) => { const m = tm(time) + 30; return String(m / 60 | 0).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+  const endTime = (time, dur = 30) => { const m = tm(time) + (Number(dur) || 30); return String(m / 60 | 0).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
 
   const friday = addDays(weekStart, 4);
   const range = monthDay(weekStart) + '–' + (friday.getMonth() === weekStart.getMonth() ? friday.getDate() : monthDay(friday)) + ', ' + friday.getFullYear();
@@ -55,7 +58,7 @@ export default function Schedule({ staffId, title, subtitle, children }) {
   const serviceId = Number(form.service_id) || offered[0]?.id;
   const addBlock = async () => {
     const { weekday, start, end } = form;
-    if (!serviceId) return toast('Assign a service to this person first (Manage Staff).');
+    if (!serviceId) return toast('No active services found. An administrator can add services under Manage Users.');
     if (tm(end) - tm(start) < 30) return toast('End time must be at least 30 minutes after start.');
     if (availability.some((r) => r.weekday === +weekday && tm(start) < tm(r.end) && tm(end) > tm(r.start))) return toast('This overlaps an existing block.');
     setSaving(true);
@@ -70,12 +73,17 @@ export default function Schedule({ staffId, title, subtitle, children }) {
       setSaving(false);
     }
   };
-  const removeBlock = async (id) => {
+  const confirmRemoveBlock = async (block) => {
+    setRemoving(true);
     try {
-      await scheduleApi.removeBlock(id);
+      await scheduleApi.removeBlock(block.id);
+      toast('Availability removed.');
+      setRemoveTarget(null);
       reload();
     } catch (err) {
       toast(errorMessage(err, 'Could not remove the availability.'));
+    } finally {
+      setRemoving(false);
     }
   };
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
@@ -105,7 +113,7 @@ export default function Schedule({ staffId, title, subtitle, children }) {
             <button className="button button-primary" onClick={addBlock} disabled={saving || !offered.length} style={{ alignSelf: 'flex-end' }}>{saving ? 'Adding…' : 'Add block'}</button>
             <button className="button" onClick={() => setAdding(false)} style={{ alignSelf: 'flex-end' }}>Cancel</button>
           </div>
-          {!offered.length && <p className="error-text">No services assigned yet. An administrator can assign them under Manage Staff.</p>}
+          {!offered.length && <p className="error-text">No active services available yet. An administrator can add services under Manage Users.</p>}
           <p className="text-muted text-small" style={{ marginTop: 8 }}>Blocks repeat every week and are split into 30-minute slots students can book.</p>
         </div>
       )}
@@ -144,15 +152,15 @@ export default function Schedule({ staffId, title, subtitle, children }) {
                   <div key={a.id} className="week-block block-available" style={positionOf(a.start, a.end)}>
                     <b>Available</b>
                     {f12(a.start)} – {f12(a.end)} · {a.service_name}
-                    <button className="block-remove" aria-label="Remove availability" onClick={() => removeBlock(a.id)}>✕</button>
+                    <button className="block-remove" aria-label="Remove availability" onClick={() => setRemoveTarget(a)}>✕</button>
                   </div>
                 ))}
                 {data.appointments
                   .filter((a) => a.date === ymd(date) && SHOWN_STATUSES.includes(a.status))
                   .map((a) => (
-                    <div key={a.id} className={'week-block ' + (a.status === 'pending' ? 'block-pending' : 'block-booked')} style={positionOf(a.time, endTime(a.time))}>
+                    <div key={a.id} className={'week-block ' + (a.status === 'pending' ? 'block-pending' : 'block-booked')} style={positionOf(a.time, endTime(a.time, a.duration_minutes))}>
                       <b>{a.student.name}</b>
-                      {f12(a.time)} · {a.service.name}
+                      {f12(a.time)} · {a.service.name}{a.meeting_mode === 'online' ? ` · ${a.meeting_platform || 'Online'}` : ''}
                     </div>
                   ))}
               </div>
@@ -161,6 +169,23 @@ export default function Schedule({ staffId, title, subtitle, children }) {
         </div>
       </div>
       {availability.length === 0 && <p className="text-muted">No availability yet. Add a block so students can book.</p>}
+
+      {removeTarget && (
+        <ConfirmModal
+          title="Remove availability block?"
+          message="Students will no longer be able to book new appointments during this weekly time window. Existing appointment history is preserved."
+          details={[
+            { label: 'Day', value: DAYS[removeTarget.weekday] },
+            { label: 'Hours', value: `${f12(removeTarget.start)} – ${f12(removeTarget.end)}` },
+            { label: 'Service', value: removeTarget.service_name },
+          ]}
+          confirmLabel="Yes, remove block"
+          danger
+          busy={removing}
+          onCancel={() => setRemoveTarget(null)}
+          onConfirm={() => confirmRemoveBlock(removeTarget)}
+        />
+      )}
     </>
   );
 }

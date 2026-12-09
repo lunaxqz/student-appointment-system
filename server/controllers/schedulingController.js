@@ -21,17 +21,29 @@ const BLOCK_SELECT = `
     FROM availability av
     JOIN services sv ON sv.service_id = av.service_id`;
 
-// Pending and approved appointments hold their slot. Returns Map(staffId -> Set('YYYY-MM-DD HH:MM')).
+const addSlotMinutes = (hhmm, mins) => {
+    const total = toMinutes(hhmm) + mins;
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+};
+
+// Pending and approved appointments hold their slot (and the next 30-min slot for 60-min meetings).
+// Returns Map(staffId -> Set('YYYY-MM-DD HH:MM')).
 async function takenSlots(staffIds, fromDate) {
     const { rows } = await pool.query(
-        `SELECT av.staff_id, ${sqlLocalDate('a.appointment_date')} AS d, ${sqlLocalTime('a.appointment_date')} AS t
+        `SELECT av.staff_id, a.duration_minutes, ${sqlLocalDate('a.appointment_date')} AS d, ${sqlLocalTime('a.appointment_date')} AS t
          FROM appointments a JOIN availability av ON av.availability_id = a.availability_id
          WHERE av.staff_id = ANY($1::int[]) AND a.status IN ('pending', 'approved')
            AND a.appointment_date >= ((($2::date)::timestamp AT TIME ZONE '${timeZone()}') - interval '1 day')`,
         [staffIds, fromDate]
     );
     const map = new Map(staffIds.map((id) => [id, new Set()]));
-    rows.forEach((r) => map.get(r.staff_id).add(`${r.d} ${r.t}`));
+    rows.forEach((r) => {
+        const set = map.get(r.staff_id);
+        set.add(`${r.d} ${r.t}`);
+        if (Number(r.duration_minutes) >= 60) {
+            set.add(`${r.d} ${addSlotMinutes(r.t, SLOT_MINUTES)}`);
+        }
+    });
     return map;
 }
 
@@ -51,20 +63,24 @@ async function listServices(req, res) {
 
 async function listFaculty(req, res) {
     const params = [];
-    let serviceFilter = '';
+    const filters = [];
     if (req.query.service) {
         params.push(Number(req.query.service));
-        serviceFilter = `AND EXISTS (SELECT 1 FROM staff_services x WHERE x.staff_id = u.user_id AND x.service_id = $${params.length})`;
+        filters.push(`AND EXISTS (SELECT 1 FROM staff_services x WHERE x.staff_id = u.user_id AND x.service_id = $${params.length})`);
+    }
+    if (req.query.college) {
+        params.push(String(req.query.college).trim());
+        filters.push(`AND u.college = $${params.length}`);
     }
     const { rows } = await pool.query(
-        `SELECT u.user_id, u.full_name, u.title, u.dept, u.bio,
+        `SELECT u.user_id, u.full_name, u.title, u.college, u.dept, u.bio,
                 COALESCE((SELECT array_agg(ss.service_id ORDER BY ss.service_id) FROM staff_services ss
                           JOIN services s ON s.service_id = ss.service_id AND s.is_active
                           WHERE ss.staff_id = u.user_id), '{}') AS service_ids,
                 COALESCE((SELECT array_agg(DISTINCT av.weekday ORDER BY av.weekday) FROM availability av
                           WHERE av.staff_id = u.user_id AND av.is_available), '{}') AS weekdays
          FROM users u
-         WHERE u.role = 'staff' AND u.is_active ${serviceFilter}
+         WHERE u.role = 'staff' AND u.is_active ${filters.join(' ')}
          ORDER BY u.full_name`,
         params
     );
@@ -75,8 +91,12 @@ async function listFaculty(req, res) {
     let taken = new Map();
     if (staffIds.length) {
         const blocks = await pool.query(
-            `SELECT staff_id, weekday, to_char(start_clock, 'HH24:MI') AS start, to_char(end_clock, 'HH24:MI') AS end
-             FROM availability WHERE staff_id = ANY($1::int[]) AND is_available`,
+            `SELECT av.staff_id, av.service_id, sv.service_name, av.weekday,
+                    to_char(av.start_clock, 'HH24:MI') AS start, to_char(av.end_clock, 'HH24:MI') AS end
+             FROM availability av
+             JOIN services sv ON sv.service_id = av.service_id AND sv.is_active
+             WHERE av.staff_id = ANY($1::int[]) AND av.is_available
+             ORDER BY av.weekday, av.start_clock`,
             [staffIds]
         );
         blocks.rows.forEach((b) => { if (!blocksByStaff.has(b.staff_id)) blocksByStaff.set(b.staff_id, []); blocksByStaff.get(b.staff_id).push(b); });
@@ -84,15 +104,47 @@ async function listFaculty(req, res) {
     }
 
     const items = rows.map((r) => {
-        const days = slotsForRange({ blocks: blocksByStaff.get(r.user_id) || [], taken: taken.get(r.user_id) || new Set(), from: now.date, days: SLOT_WINDOW_DAYS, now });
+        const staffBlocks = blocksByStaff.get(r.user_id) || [];
+        const days = slotsForRange({ blocks: staffBlocks, taken: taken.get(r.user_id) || new Set(), from: now.date, days: SLOT_WINDOW_DAYS, now });
         let next = null;
         for (const day of days) {
             const open = day.slots.find((s) => !s.busy);
             if (open) { next = { date: day.date, time: open.time }; break; }
         }
-        return { id: r.user_id, name: r.full_name, title: r.title, dept: r.dept, bio: r.bio, service_ids: r.service_ids, weekdays: r.weekdays, next_open: next };
+        const weekly_hours = staffBlocks.map((b) => ({
+            weekday: b.weekday, start: b.start, end: b.end, service_id: b.service_id, service_name: b.service_name,
+        }));
+        return {
+            id: r.user_id, name: r.full_name, title: r.title, college: r.college, dept: r.dept, bio: r.bio,
+            service_ids: r.service_ids, weekdays: r.weekdays, weekly_hours, next_open: next,
+        };
     });
     res.json({ items });
+}
+
+// Active students directory so staff can book appointments on a student's behalf.
+async function listStudents(req, res) {
+    const q = String(req.query.q || '').trim();
+    const params = [];
+    let where = `WHERE role = 'student' AND is_active`;
+    if (q) {
+        const escaped = q.replace(/[\\%_]/g, '\\$&');
+        params.push(`%${escaped}%`);
+        where += ` AND (full_name ILIKE $1 OR email ILIKE $1 OR COALESCE(student_id, '') ILIKE $1 OR COALESCE(course, '') ILIKE $1 OR COALESCE(college, '') ILIKE $1)`;
+    }
+    const { rows } = await pool.query(
+        `SELECT user_id, full_name, email, student_id, college, course
+         FROM users ${where}
+         ORDER BY full_name
+         LIMIT 200`,
+        params
+    );
+    res.json({
+        items: rows.map((r) => ({
+            id: r.user_id, name: r.full_name, email: r.email,
+            student_id: r.student_id || '', college: r.college || '', course: r.course || '',
+        })),
+    });
 }
 
 // Bookable slots for one faculty member and service, day by day.
@@ -131,14 +183,18 @@ async function getSchedule(req, res) {
     const staff = await pool.query(`SELECT user_id FROM users WHERE user_id = $1 AND role = 'staff'`, [staffId]);
     if (!staff.rows[0]) throw httpError(404, 'Faculty member not found.');
 
-    const [blocks, services, appts] = await Promise.all([
+    const [blocks, assignedServices, allServices, appts] = await Promise.all([
         pool.query(`${BLOCK_SELECT} WHERE av.staff_id = $1 AND av.is_available ORDER BY av.weekday, av.start_clock`, [staffId]),
         pool.query(
             `SELECT s.service_id, s.service_name FROM staff_services ss JOIN services s ON s.service_id = ss.service_id AND s.is_active
              WHERE ss.staff_id = $1 ORDER BY s.service_name`, [staffId]
         ),
         pool.query(
-            `SELECT a.appointment_id, a.status, ${sqlLocalDate('a.appointment_date')} AS date, ${sqlLocalTime('a.appointment_date')} AS time,
+            `SELECT service_id, service_name FROM services WHERE is_active ORDER BY service_name`
+        ),
+        pool.query(
+            `SELECT a.appointment_id, a.status, a.duration_minutes, a.meeting_mode, a.meeting_platform, a.meeting_location,
+                    ${sqlLocalDate('a.appointment_date')} AS date, ${sqlLocalTime('a.appointment_date')} AS time,
                     st.user_id AS student_id, st.full_name AS student_name, sv.service_id, sv.service_name
              FROM appointments a
              JOIN availability av ON av.availability_id = a.availability_id
@@ -151,11 +207,17 @@ async function getSchedule(req, res) {
         ),
     ]);
 
+    const services = assignedServices.rows.length > 0 ? assignedServices : allServices;
+
     res.json({
         blocks: blocks.rows.map(toBlock),
         services: services.rows.map((r) => ({ id: r.service_id, name: r.service_name })),
         appointments: appts.rows.map((r) => ({
             id: r.appointment_id, status: r.status, date: r.date, time: r.time,
+            duration_minutes: r.duration_minutes || 30,
+            meeting_mode: r.meeting_mode || 'in_person',
+            meeting_platform: r.meeting_platform || '',
+            meeting_location: r.meeting_location || '',
             student: { id: r.student_id, name: r.student_name }, service: { id: r.service_id, name: r.service_name },
         })),
     });
@@ -177,11 +239,16 @@ async function addBlock(req, res) {
         const staff = await client.query(`SELECT user_id FROM users WHERE user_id = $1 AND role = 'staff' FOR UPDATE`, [staffId]);
         if (!staff.rows[0]) throw httpError(404, 'Faculty member not found.');
 
-        const offers = await client.query(
-            `SELECT 1 FROM staff_services ss JOIN services s ON s.service_id = ss.service_id AND s.is_active
-             WHERE ss.staff_id = $1 AND ss.service_id = $2`, [staffId, service_id]
+        const activeService = await client.query(
+            `SELECT service_id FROM services WHERE service_id = $1 AND is_active`,
+            [service_id]
         );
-        if (!offers.rows[0]) throw httpError(400, 'This faculty member does not offer that service. Assign it under Manage Staff first.');
+        if (!activeService.rows[0]) throw httpError(400, 'Selected service is not available.');
+
+        await client.query(
+            `INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+            [staffId, service_id]
+        );
 
         const overlap = await client.query(
             `SELECT 1 FROM availability
@@ -216,4 +283,4 @@ async function removeBlock(req, res) {
     res.status(204).end();
 }
 
-module.exports = { listServices, listFaculty, listSlots, getSchedule, addBlock, removeBlock };
+module.exports = { listServices, listFaculty, listStudents, listSlots, getSchedule, addBlock, removeBlock };

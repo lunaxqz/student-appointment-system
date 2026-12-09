@@ -34,7 +34,7 @@ async function sendViaBrevo({ to, subject, text, html }) {
         },
         body: JSON.stringify({
             sender: {
-                name: process.env.BREVO_SENDER_NAME || 'WMSU Appointment',
+                name: process.env.BREVO_SENDER_NAME || 'WMSU Book',
                 email: senderEmail,
             },
             to: [{ email: to }],
@@ -62,10 +62,10 @@ async function sendViaBrevo({ to, subject, text, html }) {
 async function sendOtpEmail(to, code, purpose) {
     const isReset = purpose === 'reset';
     const subject = isReset
-        ? 'WMSU Appointment — Password Reset Code'
-        : 'WMSU Appointment — Email Verification Code';
+        ? 'WMSU Book — Password Reset Code'
+        : 'WMSU Book — Email Verification Code';
     const actionText = isReset
-        ? 'reset your WMSU Appointment password'
+        ? 'reset your WMSU Book password'
         : 'verify your WMSU email and finish creating your account';
 
     const text = [
@@ -76,13 +76,13 @@ async function sendOtpEmail(to, code, purpose) {
     ].join('\n');
 
     const html = `
-        <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #2b1d1d;">
-            <h2 style="color: #b91c1c; margin-bottom: 8px;">WMSU Appointment</h2>
+        <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #3a2528;">
+            <h2 style="color: #c62d3b; margin-bottom: 8px;">WMSU Book</h2>
             <p>Use the 6-digit code below to ${actionText}:</p>
-            <div style="font-size: 28px; font-weight: 700; letter-spacing: 6px; padding: 14px 18px; background: #fdecec; color: #7f1d1d; border-radius: 8px; display: inline-block; margin: 12px 0;">
+            <div style="font-size: 28px; font-weight: 700; letter-spacing: 6px; padding: 14px 18px; background: #fde6e7; color: #8f1d29; border-radius: 12px; display: inline-block; margin: 12px 0;">
                 ${code}
             </div>
-            <p style="font-size: 13px; color: #6b5e5e;">This code expires in 10 minutes. If you did not request this, you can ignore this email.</p>
+            <p style="font-size: 13px; color: #85696d;">This code expires in 10 minutes. If you did not request this, you can ignore this email.</p>
         </div>
     `;
 
@@ -94,7 +94,7 @@ async function sendOtpEmail(to, code, purpose) {
 
         const mailer = getTransporter();
         if (mailer) {
-            const from = process.env.SMTP_FROM || `"WMSU Appointment" <${process.env.SMTP_USER}>`;
+            const from = process.env.SMTP_FROM || `"WMSU Book" <${process.env.SMTP_USER}>`;
             await mailer.sendMail({ from, to, subject, text, html });
             return;
         }

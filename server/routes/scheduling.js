@@ -15,7 +15,12 @@ router.get('/services', authenticate, c.listServices);
 
 router.get('/faculty', authenticate, validate([
     query('service').optional().isInt({ min: 1 }).withMessage('Invalid service.'),
+    query('college').optional().isString().trim().isLength({ max: 150 }).withMessage('Invalid college filter.'),
 ]), c.listFaculty);
+
+router.get('/students', authenticate, requireRole('staff', 'admin'), validate([
+    query('q').optional().isString().trim().isLength({ max: 100 }).withMessage('Search query is too long.'),
+]), c.listStudents);
 
 router.get('/faculty/:id/slots', authenticate, validate([
     id,

@@ -19,6 +19,9 @@ CREATE TABLE users (
     student_id VARCHAR(30) UNIQUE,
     course VARCHAR(100),
 
+    -- academic college or university office of origin (students & faculty/staff)
+    college VARCHAR(150) NOT NULL DEFAULT '',
+
     -- faculty / staff profile (shown on Find Faculty)
     title VARCHAR(100) NOT NULL DEFAULT '',
     dept VARCHAR(100) NOT NULL DEFAULT '',
@@ -64,10 +67,16 @@ CREATE TABLE availability (
 CREATE TABLE appointments (
     appointment_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     student_id INTEGER NOT NULL REFERENCES users(user_id),
+    booked_by INTEGER REFERENCES users(user_id),
     availability_id INTEGER NOT NULL
         REFERENCES availability(availability_id),
     appointment_date TIMESTAMPTZ NOT NULL,
+    duration_minutes SMALLINT NOT NULL DEFAULT 30 CHECK (duration_minutes IN (30, 60)),
+    meeting_mode VARCHAR(20) NOT NULL DEFAULT 'in_person' CHECK (meeting_mode IN ('in_person', 'online')),
+    meeting_platform VARCHAR(100) NOT NULL DEFAULT '',
+    meeting_location VARCHAR(200) NOT NULL DEFAULT '',
     reason TEXT,
+    rejection_reason TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'pending'
         CHECK (status IN (
             'pending',

@@ -1,3 +1,12 @@
+const LABELS = {
+  pending: 'Waiting for review',
+  approved: 'Confirmed',
+  completed: 'Done',
+  rejected: 'Declined',
+  cancelled: 'Cancelled',
+};
+
 export default function StatusPill({ status }) {
-  return <span className={'status-pill status-' + status}>{status[0].toUpperCase() + status.slice(1)}</span>;
+  const text = LABELS[status] || (status[0].toUpperCase() + status.slice(1));
+  return <span className={'pill status-pill p-' + status + ' status-' + status}>{text}</span>;
 }
