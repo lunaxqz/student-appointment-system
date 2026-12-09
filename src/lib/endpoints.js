@@ -13,6 +13,9 @@ export const authApi = {
   resetPassword: (email, otp, new_password) => api.post('/auth/forgot-password/reset', { email, otp, new_password }).then((r) => r.data),
   me: (signal) => api.get('/auth/me', { signal }).then((r) => r.data.user),
   changePassword: (current_password, new_password) => api.patch('/auth/password', { current_password, new_password }),
+  requestAccountResetOtp: () => api.post('/auth/password/request-otp').then((r) => r.data),
+  resetAccountPasswordWithOtp: (otp, new_password) => api.post('/auth/password/reset-otp', { otp, new_password }).then((r) => r.data),
+  updateProfile: (body) => api.patch('/auth/profile', body).then((r) => r.data.user),
 };
 
 // Read-only lists that every signed-in user can see.
@@ -51,6 +54,7 @@ export const adminApi = {
   // params: { q, service, status, page, pageSize } -> { items, page, pageSize, total }
   listAppointments: (params, signal) => api.get('/admin/appointments', { params: clean(params), signal }).then((r) => r.data),
   setAppointmentStatus: (id, status, notes) => api.patch(`/admin/appointments/${id}/status`, { status, notes }).then((r) => r.data.appointment),
+  deleteAppointment: (id) => api.delete(`/admin/appointments/${id}`),
 
   staff: (signal) => api.get('/admin/staff', { signal }).then((r) => r.data.items),
   updateStaff: (id, profile) => api.patch(`/admin/staff/${id}`, profile).then((r) => r.data.staff),   // { title, dept, bio }

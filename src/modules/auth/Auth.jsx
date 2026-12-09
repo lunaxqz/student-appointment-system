@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Field } from '../../components/ui.jsx';
+import SaliMascot from '../../components/SaliMascot.jsx';
 import { authApi } from '../../lib/endpoints.js';
 import { errorMessage } from '../../lib/api.js';
 import { WMSU_COLLEGES, WMSU_OFFICES, coursesForCollege } from '../../lib/wmsuCatalog.js';
@@ -8,6 +9,19 @@ import './Auth.css';
 const SIGNUP_STEPS = ['About you', 'Contact & info', 'Security', 'Verify email'];
 const FORGOT_STEPS = ['Find account', 'Reset password'];
 const WMSU_DOMAIN = '@wmsu.edu.ph';
+
+const DEMO_ACCOUNTS = [
+  { label: 'Student', email: 'marksantos@wmsu.edu.ph', password: 'student123' },
+  { label: 'Faculty', email: 'reyes@wmsu.edu.ph', password: 'staff123' },
+  { label: 'Admin', email: 'admin@wmsu.edu.ph', password: 'admin123' },
+];
+
+const SAMPLE_WEEK = [
+  { time: 'Mon 9:00', name: 'Dr. Reyes', place: 'CCS Room 204', status: 'Confirmed', color: '#5ea8f5' },
+  { time: 'Tue 2:00', name: 'Registrar’s Office', place: 'Online', status: 'Reviewed', color: '#f2b134' },
+  { time: 'Wed 10:30', name: 'Prof. Cruz', place: 'Nursing, Room 12', status: 'Declined', color: '#ff5d73' },
+  { time: 'Thu 1:00', name: 'Scholarship Office', place: 'In-person', status: 'Sent', color: '#a8969a' },
+];
 
 const isWmsuEmail = (email) => email.trim().toLowerCase().endsWith(WMSU_DOMAIN);
 const cleanOtp = (value) => value.replace(/\D/g, '').slice(0, 6);
@@ -56,6 +70,13 @@ export default function Auth({ onSignedIn, onBack, initialMode = 'in' }) {
     setNotice('');
     setCooldown(0);
     setF((prev) => ({ ...prev, otp: '' }));
+  };
+
+  const fillDemo = (acct) => {
+    setMode('in');
+    setErr('');
+    setF((prev) => ({ ...prev, email: acct.email, password: acct.password }));
+    setNotice(`Filled in ${acct.label} demo account. Press Sign in.`);
   };
 
   const validateStep = (currentStep) => {
@@ -246,328 +267,408 @@ export default function Auth({ onSignedIn, onBack, initialMode = 'in' }) {
     }
   };
 
-  const titleText = mode === 'in'
-    ? 'Sign in'
-    : mode === 'up'
-      ? 'Create an account'
-      : 'Reset your password';
-
   return (
-    <div className={`login-page${mode !== 'in' ? ' login-page--register' : ''}`}>
-      <button type="button" className="button" onClick={onBack}>Back to home</button>
-      <h1>WMSU <span style={{ color: 'var(--color-primary)' }}>Appointment</span></h1>
-      <p className="text-muted">Book time with faculty, offices and campus services.</p>
-      <form className={`card auth-form${mode !== 'in' ? ' auth-form--register' : ''}`} style={{ marginTop: 18 }} onSubmit={submit}>
-        <h2>{titleText}</h2>
+    <div className="auth-shell">
+      {/* LEFT PANE: Sign in / Create account form */}
+      <main className="auth-form-pane">
+        <div className="auth-pane-top">
+          <button type="button" className="auth-back-link" onClick={onBack}>
+            ← Back to home
+          </button>
+          {mode === 'forgot' && (
+            <button type="button" className="auth-link-btn" onClick={() => switchMode('in')}>
+              Back to sign in
+            </button>
+          )}
+        </div>
 
-        {mode === 'up' && (
-          <>
-            <div className="auth-stepper">
-              <div className="auth-stepper-top">
-                <span className="auth-step-count">Step {step} of {SIGNUP_STEPS.length}</span>
-                <span className="auth-step-label">{SIGNUP_STEPS[step - 1]}</span>
-              </div>
-              <div className="auth-step-track" aria-hidden="true">
-                {SIGNUP_STEPS.map((label, idx) => (
-                  <div
-                    key={label}
-                    className={`auth-step-segment${idx + 1 <= step ? ' is-active' : ''}`}
-                  />
-                ))}
-              </div>
+        <div className={'auth-box' + (mode === 'up' ? ' auth-box--wide' : '')}>
+          {mode !== 'forgot' ? (
+            <div className="auth-mode-tabs" role="tablist" aria-label="Authentication mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'in'}
+                onClick={() => switchMode('in')}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'up'}
+                onClick={() => switchMode('up')}
+              >
+                Create account
+              </button>
             </div>
+          ) : (
+            <div className="auth-forgot-head">
+              <h2>Reset your password</h2>
+              <p className="mut">Verify your WMSU email with a 6-digit code to set a new password.</p>
+            </div>
+          )}
 
-            {step === 1 && (
-              <div key="step-1" className="auth-step-panel">
-                <Field l="I am a">
-                  <div className="auth-role-cards">
+          <form className="auth-form-body" onSubmit={submit}>
+            {mode === 'in' && (
+              <>
+                <Field l="Email">
+                  <input
+                    type="email"
+                    autoComplete="username"
+                    placeholder="you@wmsu.edu.ph"
+                    value={f.email}
+                    onChange={set('email')}
+                  />
+                </Field>
+                <Field l="Password">
+                  <div className="password-field">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      value={f.password}
+                      onChange={set('password')}
+                    />
                     <button
                       type="button"
-                      className={`auth-role-card${f.role === 'student' ? ' is-active' : ''}`}
-                      onClick={() => setF({ ...f, role: 'student' })}
+                      className="password-toggle"
+                      onClick={() => setShowPassword(!showPassword)}
                     >
-                      <strong>Student</strong>
-                      <span>Book advising &amp; office visits</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`auth-role-card${f.role === 'staff' ? ' is-active' : ''}`}
-                      onClick={() => setF({ ...f, role: 'staff' })}
-                    >
-                      <strong>Faculty / staff</strong>
-                      <span>Manage schedule &amp; appointments</span>
+                      {showPassword ? 'Hide' : 'Show'}
                     </button>
                   </div>
                 </Field>
-                <div className="auth-name-grid">
-                  <Field l="Last name"><input value={f.lastName} onChange={set('lastName')} /></Field>
-                  <Field l="First name"><input value={f.firstName} onChange={set('firstName')} /></Field>
-                  <Field l="Middle name (optional)"><input value={f.middleName} onChange={set('middleName')} /></Field>
-                </div>
-              </div>
-            )}
-
-            {step === 2 && (
-              <div key="step-2" className="auth-step-panel">
-                <Field l="WMSU Email">
-                  <input type="email" placeholder="you@wmsu.edu.ph" value={f.email} onChange={set('email')} />
-                </Field>
-                {f.role === 'student' ? (
-                  <>
-                    <div className="auth-student-grid">
-                      <Field l="Student ID"><input placeholder="e.g. 2023-01234" value={f.studentId} onChange={set('studentId')} /></Field>
-                      <Field l="College">
-                        <select
-                          value={f.college}
-                          onChange={(e) => setF({ ...f, college: e.target.value, course: '', customCourse: '' })}
-                        >
-                          <option value="">Select your college</option>
-                          {WMSU_COLLEGES.map((c) => (
-                            <option key={c.name} value={c.name}>{c.code} — {c.name}</option>
-                          ))}
-                        </select>
-                      </Field>
-                    </div>
-                    <Field l="Course / Program">
-                      <select
-                        value={f.course}
-                        disabled={!f.college}
-                        onChange={(e) => setF({ ...f, course: e.target.value, customCourse: '' })}
-                      >
-                        <option value="">{f.college ? 'Select your course' : 'Select your college first'}</option>
-                        {coursesForCollege(f.college).map((program) => (
-                          <option key={program} value={program}>{program}</option>
-                        ))}
-                        {f.college && <option value="__other__">Other / Not listed</option>}
-                      </select>
-                    </Field>
-                    {f.course === '__other__' && (
-                      <Field l="Specify your course">
-                        <input placeholder="Enter your exact course name" value={f.customCourse} onChange={set('customCourse')} />
-                      </Field>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <Field l="College or University Office">
-                      <select value={f.college} onChange={set('college')}>
-                        <option value="">Select your college or office</option>
-                        <optgroup label="Academic Colleges">
-                          {WMSU_COLLEGES.map((c) => (
-                            <option key={c.name} value={c.name}>{c.code} — {c.name}</option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="University Offices">
-                          {WMSU_OFFICES.map((o) => (
-                            <option key={o} value={o}>{o}</option>
-                          ))}
-                        </optgroup>
-                      </select>
-                    </Field>
-                    <div className="auth-student-grid">
-                      <Field l="Department / Unit (optional)">
-                        <input placeholder="e.g. Dept. of Computer Science" value={f.dept} onChange={set('dept')} />
-                      </Field>
-                      <Field l="Academic Title / Position (optional)">
-                        <input placeholder="e.g. Associate Professor" value={f.title} onChange={set('title')} />
-                      </Field>
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-
-            {step === 3 && (
-              <div key="step-3" className="auth-step-panel">
-                <div className="auth-password-grid">
-                  <Field l="Password">
-                    <div className="password-field">
-                      <input type={showPassword ? 'text' : 'password'} value={f.password} onChange={set('password')} />
-                      <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)}>
-                        {showPassword ? 'Hide' : 'Show'}
-                      </button>
-                    </div>
-                  </Field>
-                  <Field l="Confirm password">
-                    <div className="password-field">
-                      <input type={showPassword ? 'text' : 'password'} value={f.confirmPassword} onChange={set('confirmPassword')} />
-                      <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)}>
-                        {showPassword ? 'Hide' : 'Show'}
-                      </button>
-                    </div>
-                  </Field>
-                </div>
-              </div>
-            )}
-
-            {step === 4 && (
-              <div key="step-4" className="auth-step-panel">
-                <Field l="6-digit verification code">
-                  <input
-                    className="auth-otp-input"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    placeholder="000000"
-                    value={f.otp}
-                    onChange={setOtp}
-                  />
-                </Field>
-                <div className="auth-otp-meta">
-                  <span className="text-muted text-small">Sent to <b>{f.email.trim().toLowerCase()}</b></span>
-                  <button
-                    type="button"
-                    className="auth-link-btn"
-                    disabled={busy || cooldown > 0}
-                    onClick={sendSignupOtp}
-                  >
-                    {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+                <div className="auth-forgot-row">
+                  <button type="button" className="auth-link-btn" onClick={() => switchMode('forgot')}>
+                    Forgot password?
                   </button>
                 </div>
-              </div>
+              </>
             )}
-          </>
-        )}
 
-        {mode === 'forgot' && (
-          <>
-            <div className="auth-stepper">
-              <div className="auth-stepper-top">
-                <span className="auth-step-count">Step {resetStep} of {FORGOT_STEPS.length}</span>
-                <span className="auth-step-label">{FORGOT_STEPS[resetStep - 1]}</span>
-              </div>
-              <div className="auth-step-track auth-step-track--two" aria-hidden="true">
-                {FORGOT_STEPS.map((label, idx) => (
-                  <div
-                    key={label}
-                    className={`auth-step-segment${idx + 1 <= resetStep ? ' is-active' : ''}`}
-                  />
+            {mode === 'up' && (
+              <>
+                <div className="auth-stepper">
+                  <div className="auth-stepper-top">
+                    <span className="auth-step-count">Step {step} of {SIGNUP_STEPS.length}</span>
+                    <span className="auth-step-label">{SIGNUP_STEPS[step - 1]}</span>
+                  </div>
+                  <div className="auth-step-track" aria-hidden="true">
+                    {SIGNUP_STEPS.map((label, idx) => (
+                      <div
+                        key={label}
+                        className={`auth-step-segment${idx + 1 <= step ? ' is-active' : ''}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {step === 1 && (
+                  <div key="step-1" className="auth-step-panel">
+                    <Field l="I am a">
+                      <div className="auth-role-cards">
+                        <button
+                          type="button"
+                          className={`auth-role-card${f.role === 'student' ? ' is-active' : ''}`}
+                          onClick={() => setF({ ...f, role: 'student' })}
+                        >
+                          <strong>Student</strong>
+                          <span>Book advising &amp; office visits</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`auth-role-card${f.role === 'staff' ? ' is-active' : ''}`}
+                          onClick={() => setF({ ...f, role: 'staff' })}
+                        >
+                          <strong>Faculty / staff</strong>
+                          <span>Manage schedule &amp; appointments</span>
+                        </button>
+                      </div>
+                    </Field>
+                    <div className="auth-name-grid">
+                      <Field l="Last name"><input value={f.lastName} onChange={set('lastName')} /></Field>
+                      <Field l="First name"><input value={f.firstName} onChange={set('firstName')} /></Field>
+                      <Field l="Middle name (optional)"><input value={f.middleName} onChange={set('middleName')} /></Field>
+                    </div>
+                  </div>
+                )}
+
+                {step === 2 && (
+                  <div key="step-2" className="auth-step-panel">
+                    <Field l="WMSU Email">
+                      <input type="email" placeholder="you@wmsu.edu.ph" value={f.email} onChange={set('email')} />
+                    </Field>
+                    {f.role === 'student' ? (
+                      <>
+                        <div className="auth-student-grid">
+                          <Field l="Student ID"><input placeholder="e.g. 2023-01234" value={f.studentId} onChange={set('studentId')} /></Field>
+                          <Field l="College">
+                            <select
+                              value={f.college}
+                              onChange={(e) => setF({ ...f, college: e.target.value, course: '', customCourse: '' })}
+                            >
+                              <option value="">Select your college</option>
+                              {WMSU_COLLEGES.map((c) => (
+                                <option key={c.name} value={c.name}>{c.code} — {c.name}</option>
+                              ))}
+                            </select>
+                          </Field>
+                        </div>
+                        <Field l="Course / Program">
+                          <select
+                            value={f.course}
+                            disabled={!f.college}
+                            onChange={(e) => setF({ ...f, course: e.target.value, customCourse: '' })}
+                          >
+                            <option value="">{f.college ? 'Select your course' : 'Select your college first'}</option>
+                            {coursesForCollege(f.college).map((program) => (
+                              <option key={program} value={program}>{program}</option>
+                            ))}
+                            {f.college && <option value="__other__">Other / Not listed</option>}
+                          </select>
+                        </Field>
+                        {f.course === '__other__' && (
+                          <Field l="Specify your course">
+                            <input placeholder="Enter your exact course name" value={f.customCourse} onChange={set('customCourse')} />
+                          </Field>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <Field l="College or University Office">
+                          <select value={f.college} onChange={set('college')}>
+                            <option value="">Select your college or office</option>
+                            <optgroup label="Academic Colleges">
+                              {WMSU_COLLEGES.map((c) => (
+                                <option key={c.name} value={c.name}>{c.code} — {c.name}</option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="University Offices">
+                              {WMSU_OFFICES.map((o) => (
+                                <option key={o} value={o}>{o}</option>
+                              ))}
+                            </optgroup>
+                          </select>
+                        </Field>
+                        <div className="auth-student-grid">
+                          <Field l="Department / Unit (optional)">
+                            <input placeholder="e.g. Dept. of Computer Science" value={f.dept} onChange={set('dept')} />
+                          </Field>
+                          <Field l="Academic Title / Position (optional)">
+                            <input placeholder="e.g. Associate Professor" value={f.title} onChange={set('title')} />
+                          </Field>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {step === 3 && (
+                  <div key="step-3" className="auth-step-panel">
+                    <div className="auth-password-grid">
+                      <Field l="Password">
+                        <div className="password-field">
+                          <input type={showPassword ? 'text' : 'password'} value={f.password} onChange={set('password')} />
+                          <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)}>
+                            {showPassword ? 'Hide' : 'Show'}
+                          </button>
+                        </div>
+                      </Field>
+                      <Field l="Confirm password">
+                        <div className="password-field">
+                          <input type={showPassword ? 'text' : 'password'} value={f.confirmPassword} onChange={set('confirmPassword')} />
+                          <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)}>
+                            {showPassword ? 'Hide' : 'Show'}
+                          </button>
+                        </div>
+                      </Field>
+                    </div>
+                  </div>
+                )}
+
+                {step === 4 && (
+                  <div key="step-4" className="auth-step-panel">
+                    <Field l="6-digit verification code">
+                      <input
+                        className="auth-otp-input"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        placeholder="000000"
+                        value={f.otp}
+                        onChange={setOtp}
+                      />
+                    </Field>
+                    <div className="auth-otp-meta">
+                      <span className="mut">Sent to <b>{f.email.trim().toLowerCase()}</b></span>
+                      <button
+                        type="button"
+                        className="auth-link-btn"
+                        disabled={busy || cooldown > 0}
+                        onClick={sendSignupOtp}
+                      >
+                        {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {mode === 'forgot' && (
+              <>
+                <div className="auth-stepper">
+                  <div className="auth-stepper-top">
+                    <span className="auth-step-count">Step {resetStep} of {FORGOT_STEPS.length}</span>
+                    <span className="auth-step-label">{FORGOT_STEPS[resetStep - 1]}</span>
+                  </div>
+                  <div className="auth-step-track auth-step-track--two" aria-hidden="true">
+                    {FORGOT_STEPS.map((label, idx) => (
+                      <div
+                        key={label}
+                        className={`auth-step-segment${idx + 1 <= resetStep ? ' is-active' : ''}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {resetStep === 1 && (
+                  <div key="forgot-1" className="auth-step-panel">
+                    <Field l="WMSU Email">
+                      <input type="email" placeholder="you@wmsu.edu.ph" value={f.email} onChange={set('email')} />
+                    </Field>
+                  </div>
+                )}
+
+                {resetStep === 2 && (
+                  <div key="forgot-2" className="auth-step-panel">
+                    <Field l="6-digit reset code">
+                      <input
+                        className="auth-otp-input"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        placeholder="000000"
+                        value={f.otp}
+                        onChange={setOtp}
+                      />
+                    </Field>
+                    <div className="auth-otp-meta">
+                      <span className="mut">Sent to <b>{f.email.trim().toLowerCase()}</b></span>
+                      <button
+                        type="button"
+                        className="auth-link-btn"
+                        disabled={busy || cooldown > 0}
+                        onClick={sendResetOtp}
+                      >
+                        {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+                      </button>
+                    </div>
+                    <div className="auth-password-grid">
+                      <Field l="New password">
+                        <div className="password-field">
+                          <input type={showPassword ? 'text' : 'password'} value={f.password} onChange={set('password')} />
+                          <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)}>
+                            {showPassword ? 'Hide' : 'Show'}
+                          </button>
+                        </div>
+                      </Field>
+                      <Field l="Confirm new password">
+                        <div className="password-field">
+                          <input type={showPassword ? 'text' : 'password'} value={f.confirmPassword} onChange={set('confirmPassword')} />
+                          <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)}>
+                            {showPassword ? 'Hide' : 'Show'}
+                          </button>
+                        </div>
+                      </Field>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {notice && <div className="auth-success-text" role="status">{notice}</div>}
+            {err && <div className="error-text" role="alert">{err}</div>}
+
+            <div className="auth-submit-row">
+              {mode === 'up' && step > 1 && (
+                <button type="button" className="tap" onClick={prevStep} disabled={busy}>Back</button>
+              )}
+              {mode === 'forgot' && resetStep === 2 && (
+                <button
+                  type="button"
+                  className="tap"
+                  onClick={() => { setResetStep(1); setErr(''); setNotice(''); }}
+                  disabled={busy}
+                >
+                  Back
+                </button>
+              )}
+              <button className="tap btn auth-submit-btn" type="submit" disabled={busy}>
+                {busy
+                  ? 'Please wait…'
+                  : mode === 'in'
+                    ? 'Sign in'
+                    : mode === 'forgot'
+                      ? (resetStep === 1 ? 'Send reset code' : 'Reset password')
+                      : step < 3
+                        ? 'Continue'
+                        : step === 3
+                          ? 'Send verification code'
+                          : 'Verify & create account'}
+              </button>
+            </div>
+          </form>
+
+          {mode === 'in' && (
+            <div className="auth-demo">
+              <span>Trying it out? Fill in a demo account.</span>
+              <div className="auth-demo-pills">
+                {DEMO_ACCOUNTS.map((acct) => (
+                  <button
+                    key={acct.label}
+                    type="button"
+                    className="tap button-small"
+                    onClick={() => fillDemo(acct)}
+                  >
+                    {acct.label}
+                  </button>
                 ))}
               </div>
             </div>
-
-            {resetStep === 1 && (
-              <div key="forgot-1" className="auth-step-panel">
-                <Field l="WMSU Email">
-                  <input type="email" placeholder="you@wmsu.edu.ph" value={f.email} onChange={set('email')} />
-                </Field>
-              </div>
-            )}
-
-            {resetStep === 2 && (
-              <div key="forgot-2" className="auth-step-panel">
-                <Field l="6-digit reset code">
-                  <input
-                    className="auth-otp-input"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    placeholder="000000"
-                    value={f.otp}
-                    onChange={setOtp}
-                  />
-                </Field>
-                <div className="auth-otp-meta">
-                  <span className="text-muted text-small">Sent to <b>{f.email.trim().toLowerCase()}</b></span>
-                  <button
-                    type="button"
-                    className="auth-link-btn"
-                    disabled={busy || cooldown > 0}
-                    onClick={sendResetOtp}
-                  >
-                    {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
-                  </button>
-                </div>
-                <div className="auth-password-grid">
-                  <Field l="New password">
-                    <div className="password-field">
-                      <input type={showPassword ? 'text' : 'password'} value={f.password} onChange={set('password')} />
-                      <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)}>
-                        {showPassword ? 'Hide' : 'Show'}
-                      </button>
-                    </div>
-                  </Field>
-                  <Field l="Confirm new password">
-                    <div className="password-field">
-                      <input type={showPassword ? 'text' : 'password'} value={f.confirmPassword} onChange={set('confirmPassword')} />
-                      <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)}>
-                        {showPassword ? 'Hide' : 'Show'}
-                      </button>
-                    </div>
-                  </Field>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-
-        {mode === 'in' && (
-          <>
-            <Field l="Email"><input type="email" value={f.email} onChange={set('email')} /></Field>
-            <Field l="Password">
-              <div className="password-field">
-                <input type={showPassword ? 'text' : 'password'} value={f.password} onChange={set('password')} />
-                <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)}>
-                  {showPassword ? 'Hide' : 'Show'}
-                </button>
-              </div>
-            </Field>
-            <div className="auth-forgot-row">
-              <button type="button" className="auth-link-btn" onClick={() => switchMode('forgot')}>
-                Forgot password?
-              </button>
-            </div>
-          </>
-        )}
-
-        {notice && <div className="auth-success-text">{notice}</div>}
-        {err && <div className="error-text">{err}</div>}
-
-        <div className="form-row" style={{ marginTop: 14 }}>
-          {mode === 'up' && step > 1 && (
-            <button type="button" className="button" onClick={prevStep} disabled={busy}>Back</button>
           )}
-          {mode === 'forgot' && resetStep === 2 && (
-            <button
-              type="button"
-              className="button"
-              onClick={() => { setResetStep(1); setErr(''); setNotice(''); }}
-              disabled={busy}
-            >
-              Back
-            </button>
-          )}
-          <button className="button button-primary" type="submit" disabled={busy}>
-            {busy
-              ? 'Please wait…'
-              : mode === 'in'
-                ? 'Sign in'
-                : mode === 'forgot'
-                  ? (resetStep === 1 ? 'Send reset code' : 'Reset password')
-                  : step < 3
-                    ? 'Next'
-                    : step === 3
-                      ? 'Send verification code'
-                      : 'Verify & create account'}
-          </button>
-          <button
-            type="button"
-            className="button"
-            onClick={() => switchMode(mode === 'in' ? 'up' : 'in')}
-            disabled={busy}
-          >
-            {mode === 'in' ? 'Need an account?' : 'Back to sign in'}
-          </button>
         </div>
-      </form>
-      <div className="card text-small text-muted">
-        <b style={{ color: 'var(--color-text)' }}>Demo accounts</b><br />
-        marksantos@wmsu.edu.ph / student123<br />reyes@wmsu.edu.ph / staff123<br />
-        admin@wmsu.edu.ph / admin123<br />
-        <span>Created by <code>npm run seed-demo</code> in the server folder.</span>
-      </div>
+      </main>
+
+      {/* RIGHT PANE: Dark Burgundy Brand & Sample Week Showcase */}
+      <aside className="auth-brand-pane" aria-label="WMSU Book weekly overview preview">
+        <button type="button" className="auth-brand-logo" onClick={onBack}>
+          <SaliMascot size={34} />
+          <span>WMSU <b>Book</b></span>
+        </button>
+
+        <div className="auth-brand-body">
+          <h1>Your week, sorted before it starts.</h1>
+          <div className="auth-wk" aria-label="Example week of meetings">
+            {SAMPLE_WEEK.map((item) => (
+              <div className="auth-wk-row" key={item.time + item.name}>
+                <time>{item.time}</time>
+                <span>
+                  <b>{item.name}</b>
+                  <small>{item.place}</small>
+                </span>
+                <span className="auth-wk-st" style={{ '--c': item.color }}>
+                  {item.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <p className="auth-brand-foot">Western Mindanao State University</p>
+      </aside>
     </div>
   );
 }

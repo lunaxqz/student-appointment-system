@@ -38,7 +38,7 @@ const APPOINTMENT_SELECT = `
     JOIN users f         ON f.user_id = av.staff_id
     JOIN services sv     ON sv.service_id = av.service_id`;
 
-const toAppointment = (r) => ({
+const toAppointment = (r, history = []) => ({
     id: r.appointment_id,
     reference: reference(r.appointment_id),
     status: r.status,
@@ -53,7 +53,24 @@ const toAppointment = (r) => ({
     student: { id: r.student_id, name: r.student_name },
     staff: { id: r.staff_id, name: r.staff_name, college: r.staff_college || '', dept: r.staff_dept || '' },
     service: { id: r.service_id, name: r.service_name },
+    history,
 });
+
+async function historyFor(ids) {
+    const map = new Map(ids.map((id) => [id, []]));
+    if (!ids.length) return map;
+    const { rows } = await pool.query(
+        `SELECT h.history_id, h.appointment_id, h.new_status, h.notes, h.changed_at, u.full_name AS by_name, u.role AS by_role
+         FROM appointment_history h LEFT JOIN users u ON u.user_id = h.changed_by
+         WHERE h.appointment_id = ANY($1::int[]) ORDER BY h.changed_at, h.history_id`,
+        [ids]
+    );
+    rows.forEach((h) => map.get(h.appointment_id).push({
+        id: h.history_id, status: h.new_status, notes: h.notes || null, at: h.changed_at,
+        by: h.by_name ? `${h.by_name} (${h.by_role})` : 'System',
+    }));
+    return map;
+}
 
 // ---------- dashboard ----------
 
@@ -152,7 +169,7 @@ async function deleteUser(req, res) {
 
     // Anyone who appears in appointment records is kept for history: deactivate instead of deleting.
     const refs = await pool.query(
-        `SELECT (SELECT COUNT(*) FROM appointments WHERE student_id = $1 OR reviewed_by = $1)::int
+        `SELECT (SELECT COUNT(*) FROM appointments WHERE student_id = $1 OR booked_by = $1 OR reviewed_by = $1)::int
               + (SELECT COUNT(*) FROM appointments a JOIN availability av ON av.availability_id = a.availability_id WHERE av.staff_id = $1)::int
               + (SELECT COUNT(*) FROM appointment_history WHERE changed_by = $1)::int AS total`,
         [id]
@@ -201,16 +218,27 @@ async function listAppointments(req, res) {
         ),
     ]);
 
-    res.json({ items: list.rows.map(toAppointment), page, pageSize, total: count.rows[0].total });
+    const history = await historyFor(list.rows.map((r) => r.appointment_id));
+    res.json({ items: list.rows.map((r) => toAppointment(r, history.get(r.appointment_id))), page, pageSize, total: count.rows[0].total });
 }
 
 async function changeAppointmentStatus(req, res) {
     const id = Number(req.params.id);
     const { status: next, notes } = req.body;
+    const cleanNotes = typeof notes === 'string' ? notes.trim() : '';
+
+    if ((next === 'rejected' || next === 'cancelled') && !cleanNotes) {
+        throw httpError(400, next === 'rejected'
+            ? 'Please provide feedback or a reason before rejecting this appointment.'
+            : 'Please provide a reason before cancelling this appointment.');
+    }
 
     await withTransaction(async (client) => {
         const found = await client.query(
-            'SELECT status, availability_id FROM appointments WHERE appointment_id = $1 FOR UPDATE',
+            `SELECT a.status, a.availability_id, a.appointment_date, a.duration_minutes, av.staff_id
+             FROM appointments a
+             JOIN availability av ON av.availability_id = a.availability_id
+             WHERE a.appointment_id = $1 FOR UPDATE OF a`,
             [id]
         );
         const appt = found.rows[0];
@@ -221,17 +249,21 @@ async function changeAppointmentStatus(req, res) {
         }
 
         if (next === 'approved') {
-            // Lock the time slot so two admins cannot approve competing requests at the same moment.
-            await client.query('SELECT availability_id FROM availability WHERE availability_id = $1 FOR UPDATE', [appt.availability_id]);
+            // Lock the faculty member's row so two admins cannot approve overlapping requests at the same moment.
+            await client.query('SELECT user_id FROM users WHERE user_id = $1 FOR UPDATE', [appt.staff_id]);
             const clash = await client.query(
-                `SELECT 1 FROM appointments WHERE availability_id = $1 AND status = 'approved' AND appointment_id <> $2 LIMIT 1`,
-                [appt.availability_id, id]
+                `SELECT 1 FROM appointments a
+                 JOIN availability av ON av.availability_id = a.availability_id
+                 WHERE av.staff_id = $1 AND a.status = 'approved' AND a.appointment_id <> $2
+                   AND a.appointment_date < ($3::timestamptz + ($4::int * interval '1 minute'))
+                   AND (a.appointment_date + (a.duration_minutes * interval '1 minute')) > $3::timestamptz
+                 LIMIT 1`,
+                [appt.staff_id, id, appt.appointment_date, appt.duration_minutes || 30]
             );
             if (clash.rows.length) throw httpError(409, 'Another appointment is already approved for this time slot.');
         }
 
         const isReview = next === 'approved' || next === 'rejected';
-        const cleanNotes = typeof notes === 'string' ? notes.trim() : '';
         await client.query(
             `UPDATE appointments
              SET status = $2::varchar,
@@ -248,8 +280,28 @@ async function changeAppointmentStatus(req, res) {
         );
     });
 
-    const { rows } = await pool.query(`${APPOINTMENT_SELECT} WHERE a.appointment_id = $1`, [id]);
-    res.json({ appointment: toAppointment(rows[0]) });
+    const [{ rows }, history] = await Promise.all([
+        pool.query(`${APPOINTMENT_SELECT} WHERE a.appointment_id = $1`, [id]),
+        historyFor([id]),
+    ]);
+    res.json({ appointment: toAppointment(rows[0], history.get(id)) });
 }
 
-module.exports = { dashboard, listUsers, createUser, updateUser, deleteUser, listAppointments, changeAppointmentStatus, STATUSES };
+async function deleteAppointment(req, res) {
+    const id = Number(req.params.id);
+
+    await withTransaction(async (client) => {
+        const found = await client.query(
+            'SELECT appointment_id FROM appointments WHERE appointment_id = $1 FOR UPDATE',
+            [id]
+        );
+        if (!found.rows[0]) throw httpError(404, 'Appointment not found.');
+
+        await client.query('DELETE FROM appointment_history WHERE appointment_id = $1', [id]);
+        await client.query('DELETE FROM appointments WHERE appointment_id = $1', [id]);
+    });
+
+    res.status(204).end();
+}
+
+module.exports = { dashboard, listUsers, createUser, updateUser, deleteUser, listAppointments, changeAppointmentStatus, deleteAppointment, STATUSES };

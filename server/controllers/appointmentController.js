@@ -22,8 +22,9 @@ const select = () => `
     SELECT a.appointment_id, a.status, a.reason, a.rejection_reason, a.created_at,
            a.duration_minutes, a.meeting_mode, a.meeting_platform, a.meeting_location,
            ${sqlLocalDate('a.appointment_date')} AS date, ${sqlLocalTime('a.appointment_date')} AS time,
-           s.user_id AS student_id, s.full_name AS student_name, s.role AS student_role,
-           s.college AS student_college, s.course AS student_course, s.title AS student_title,
+           s.user_id AS student_id, s.full_name AS student_name, s.email AS student_email,
+           s.student_id AS student_code, s.role AS student_role,
+           s.college AS student_college, s.course AS student_course, s.dept AS student_dept, s.title AS student_title,
            b.user_id AS booked_by_id, b.full_name AS booked_by_name, b.role AS booked_by_role,
            f.user_id AS staff_id,   f.full_name AS staff_name, f.college AS staff_college, f.dept AS staff_dept,
            sv.service_id, sv.service_name
@@ -48,8 +49,10 @@ const toAppointment = (r, history = []) => ({
     time: r.time,   // campus-local 'HH:MM'
     created_at: r.created_at,
     student: {
-        id: r.student_id, name: r.student_name, role: r.student_role || 'student',
-        college: r.student_college || '', course: r.student_course || '', title: r.student_title || '',
+        id: r.student_id, name: r.student_name, email: r.student_email || '',
+        student_id: r.student_code || '', role: r.student_role || 'student',
+        college: r.student_college || '', course: r.student_course || '',
+        dept: r.student_dept || '', title: r.student_title || '',
     },
     booked_by: r.booked_by_id
         ? { id: r.booked_by_id, name: r.booked_by_name, role: r.booked_by_role }
@@ -205,8 +208,10 @@ async function changeStatus(req, res) {
     const notes = typeof req.body.notes === 'string' ? req.body.notes.trim() : '';
     const role = req.user.role;
 
-    if (next === 'rejected' && !notes) {
-        throw httpError(400, 'Please provide feedback or a reason before rejecting this appointment.');
+    if ((next === 'rejected' || next === 'cancelled') && !notes) {
+        throw httpError(400, next === 'rejected'
+            ? 'Please provide feedback or a reason before rejecting this appointment.'
+            : 'Please provide a reason before cancelling this appointment.');
     }
 
     await withTransaction(async (client) => {

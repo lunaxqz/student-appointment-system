@@ -10,7 +10,7 @@ export default function ManageSchedules() {
   const [chosenId, setChosenId] = useState('');
 
   if (!staff) return <><h1>Manage Schedules</h1><div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading faculty…" /></div></>;
-  if (!staff.length) return <><h1>Manage Schedules</h1><p className="text-muted">No faculty accounts yet. Add one under Manage Staff.</p></>;
+  if (!staff.length) return <><h1>Manage Schedules</h1><p className="text-muted">No faculty accounts yet. Add one under Manage Users.</p></>;
 
   const person = staff.find((s) => s.id === Number(chosenId)) || staff[0];
 

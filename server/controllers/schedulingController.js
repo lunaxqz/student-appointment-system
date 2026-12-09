@@ -183,11 +183,14 @@ async function getSchedule(req, res) {
     const staff = await pool.query(`SELECT user_id FROM users WHERE user_id = $1 AND role = 'staff'`, [staffId]);
     if (!staff.rows[0]) throw httpError(404, 'Faculty member not found.');
 
-    const [blocks, services, appts] = await Promise.all([
+    const [blocks, assignedServices, allServices, appts] = await Promise.all([
         pool.query(`${BLOCK_SELECT} WHERE av.staff_id = $1 AND av.is_available ORDER BY av.weekday, av.start_clock`, [staffId]),
         pool.query(
             `SELECT s.service_id, s.service_name FROM staff_services ss JOIN services s ON s.service_id = ss.service_id AND s.is_active
              WHERE ss.staff_id = $1 ORDER BY s.service_name`, [staffId]
+        ),
+        pool.query(
+            `SELECT service_id, service_name FROM services WHERE is_active ORDER BY service_name`
         ),
         pool.query(
             `SELECT a.appointment_id, a.status, a.duration_minutes, a.meeting_mode, a.meeting_platform, a.meeting_location,
@@ -203,6 +206,8 @@ async function getSchedule(req, res) {
             [staffId, from, to]
         ),
     ]);
+
+    const services = assignedServices.rows.length > 0 ? assignedServices : allServices;
 
     res.json({
         blocks: blocks.rows.map(toBlock),
@@ -234,11 +239,16 @@ async function addBlock(req, res) {
         const staff = await client.query(`SELECT user_id FROM users WHERE user_id = $1 AND role = 'staff' FOR UPDATE`, [staffId]);
         if (!staff.rows[0]) throw httpError(404, 'Faculty member not found.');
 
-        const offers = await client.query(
-            `SELECT 1 FROM staff_services ss JOIN services s ON s.service_id = ss.service_id AND s.is_active
-             WHERE ss.staff_id = $1 AND ss.service_id = $2`, [staffId, service_id]
+        const activeService = await client.query(
+            `SELECT service_id FROM services WHERE service_id = $1 AND is_active`,
+            [service_id]
         );
-        if (!offers.rows[0]) throw httpError(400, 'This faculty member does not offer that service. Assign it under Manage Staff first.');
+        if (!activeService.rows[0]) throw httpError(400, 'Selected service is not available.');
+
+        await client.query(
+            `INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+            [staffId, service_id]
+        );
 
         const overlap = await client.query(
             `SELECT 1 FROM availability

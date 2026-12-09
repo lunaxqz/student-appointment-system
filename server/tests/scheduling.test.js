@@ -2,7 +2,15 @@
 // The database is stubbed (see helpers.js), so the SQL itself is not run here.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('crypto');
 const { tokenFor, mockDb, startServer } = require('./helpers');
+
+const otpHash = (email, purpose, code) => crypto.createHash('sha256').update(`${email}:${purpose}:${code}`).digest('hex');
+const otpMocks = (email, code = '123456') => [
+    [/CREATE TABLE IF NOT EXISTS email_otps/, { rows: [] }],
+    [/FROM email_otps WHERE email = \$1 AND purpose = \$2/, { rows: [{ otp_id: 1, code_hash: otpHash(email, 'signup', code), attempts: 0, expires_at: new Date(Date.now() + 600000).toISOString() }] }],
+    [/UPDATE email_otps SET consumed_at = NOW\(\)/, { rows: [] }],
+];
 
 let api;
 test.before(async () => { api = await startServer(); });
@@ -45,10 +53,10 @@ test('admin-only staff and service routes reject students and faculty', async ()
     }
 });
 
-test('only students book; only students and faculty list their own appointments', async () => {
+test('students and faculty can book (except with themselves); admins cannot book or list personal appointments', async () => {
     mockDb([]);
     const body = { staff_id: 3, service_id: 1, date: '2030-01-07', time: '09:00' };
-    assert.equal((await api.call('POST', '/api/appointments', { token: STAFF, body })).status, 403);
+    assert.equal((await api.call('POST', '/api/appointments', { token: STAFF, body })).status, 400);
     assert.equal((await api.call('POST', '/api/appointments', { token: ADMIN, body })).status, 403);
     assert.equal((await api.call('GET', '/api/appointments', { token: ADMIN })).status, 403);
 });
@@ -95,10 +103,13 @@ test('registration only creates students or faculty, never administrators', asyn
 });
 
 test('registration signs the new user in and stores them in the users table', async () => {
-    const db = mockDb([[/^INSERT INTO users/, (p) => ({ rows: [{ user_id: 30, full_name: p[0], email: p[1], role: p[3] }] })]]);
-    const res = await api.call('POST', '/api/auth/register', { body: { full_name: ' Jo Doe ', email: ' Jo@Test.EDU ', password: 'secret1', role: 'student', student_id: ' 2024-0001 ', course: 'BSCS' } });
+    const db = mockDb([
+        ...otpMocks('jo@wmsu.edu.ph', '123456'),
+        [/^INSERT INTO users/, (p) => ({ rows: [{ user_id: 30, full_name: p[0], email: p[1], role: p[3], student_id: p[4], course: p[5] }] })],
+    ]);
+    const res = await api.call('POST', '/api/auth/register', { body: { full_name: ' Jo Doe ', email: ' Jo@WMSU.EDU.PH ', password: 'secret1', role: 'student', student_id: ' 2024-0001 ', course: 'BSCS', otp: '123456' } });
     assert.equal(res.status, 201);
-    assert.equal(res.json.user.email, 'jo@test.edu');
+    assert.equal(res.json.user.email, 'jo@wmsu.edu.ph');
     assert.equal(res.json.user.role, 'student');
     assert.ok(res.json.token);
     const insert = db.log.find((q) => /^INSERT INTO users/.test(q.sql));
@@ -108,13 +119,19 @@ test('registration signs the new user in and stores them in the users table', as
 });
 
 test('a duplicate email or student ID is a 409 with a clear message', async () => {
-    mockDb([[/^INSERT INTO users/, Object.assign(new Error('dup'), { code: '23505', constraint: 'users_email_key' })]]);
-    const body = { full_name: 'Jo', email: 'jo@test.edu', password: 'secret1', role: 'student', student_id: '1', course: 'x' };
+    mockDb([
+        ...otpMocks('jo@wmsu.edu.ph', '123456'),
+        [/^INSERT INTO users/, Object.assign(new Error('dup'), { code: '23505', constraint: 'users_email_key' })],
+    ]);
+    const body = { full_name: 'Jo', email: 'jo@wmsu.edu.ph', password: 'secret1', role: 'student', student_id: '1', course: 'x', otp: '123456' };
     const email = await api.call('POST', '/api/auth/register', { body });
     assert.equal(email.status, 409);
     assert.match(email.json.message, /email/i);
 
-    mockDb([[/^INSERT INTO users/, Object.assign(new Error('dup'), { code: '23505', constraint: 'users_student_id_key' })]]);
+    mockDb([
+        ...otpMocks('jo@wmsu.edu.ph', '123456'),
+        [/^INSERT INTO users/, Object.assign(new Error('dup'), { code: '23505', constraint: 'users_student_id_key' })],
+    ]);
     const sid = await api.call('POST', '/api/auth/register', { body });
     assert.equal(sid.status, 409);
     assert.match(sid.json.message, /student ID/i);

@@ -26,6 +26,7 @@ const ADMIN_ROUTES = [
     ['DELETE', '/api/admin/users/5'],
     ['GET', '/api/admin/appointments'],
     ['PATCH', '/api/admin/appointments/12/status', { status: 'approved' }],
+    ['DELETE', '/api/admin/appointments/12'],
 ];
 
 test('every admin route rejects anonymous callers with 401 and never touches data', async () => {
@@ -199,11 +200,16 @@ test('deleting an unreferenced user removes related rows in one transaction', as
 // ---------- appointments ----------
 
 test('appointment list filters by status/service/search through parameters and paginates', async () => {
-    const db = mockDb([[/SELECT COUNT\(\*\)::int AS total FROM appointments/, { rows: [{ total: 13 }] }], [/ORDER BY a.appointment_date DESC/, { rows: [apptRow()] }]]);
+    const db = mockDb([
+        [/SELECT COUNT\(\*\)::int AS total FROM appointments/, { rows: [{ total: 13 }] }],
+        [/ORDER BY a.appointment_date DESC/, { rows: [apptRow()] }],
+        [/FROM appointment_history h/, { rows: [{ history_id: 1, appointment_id: 12, new_status: 'pending', notes: null, changed_at: '2026-10-20T08:00:00Z', by_name: 'Sam Student', by_role: 'student' }] }],
+    ]);
     const res = await api.call('GET', '/api/admin/appointments?status=pending&service=1&q=fay&page=3&pageSize=4', { token: ADMIN });
     assert.equal(res.status, 200);
     assert.equal(res.json.total, 13);
     assert.equal(res.json.items[0].student.name, 'Sam Student');
+    assert.equal(res.json.items[0].history.length, 1);
     const list = db.log.find((q) => /ORDER BY a.appointment_date/.test(q.sql));
     assert.deepEqual(list.params, ['%fay%', 1, 'pending', 4, 8]);
 });
@@ -215,12 +221,13 @@ test('appointment list rejects unknown statuses and bad service ids', async () =
 });
 
 const statusMocks = (current, extra = []) => [
-    [/FROM appointments WHERE appointment_id = \$1 FOR UPDATE/, { rows: current ? [{ status: current, availability_id: 5 }] : [] }],
-    [/FROM availability WHERE availability_id = \$1 FOR UPDATE/, { rows: [{ availability_id: 5 }] }],
-    [/AND status = 'approved' AND appointment_id <> \$2/, { rows: [] }],
+    [/FROM appointments a JOIN availability av .* FOR UPDATE OF a/, { rows: current ? [{ status: current, availability_id: 5, appointment_date: '2026-11-02T09:00:00Z', duration_minutes: 30, staff_id: 3 }] : [] }],
+    [/SELECT user_id FROM users WHERE user_id = \$1 FOR UPDATE/, { rows: [{ user_id: 3 }] }],
+    [/AND a\.status = 'approved' AND a\.appointment_id <> \$2/, { rows: [] }],
     [/^UPDATE appointments/, { rows: [] }],
     [/^INSERT INTO appointment_history/, { rows: [] }],
     [/WHERE a.appointment_id = \$1$/, () => ({ rows: [apptRow({ status: 'approved' })] })],
+    [/FROM appointment_history h/, { rows: [] }],
     ...extra,
 ];
 
@@ -247,7 +254,7 @@ test('cancelling or completing does not overwrite the original reviewer', async 
 test('invalid transitions are 409 and roll back without writing', async () => {
     for (const [from, to] of [['completed', 'pending'], ['rejected', 'approved'], ['pending', 'completed'], ['cancelled', 'approved'], ['pending', 'cancelled']]) {
         const db = mockDb(statusMocks(from));
-        const res = await api.call('PATCH', '/api/admin/appointments/12/status', { token: ADMIN, body: { status: to } });
+        const res = await api.call('PATCH', '/api/admin/appointments/12/status', { token: ADMIN, body: { status: to, notes: 'Reason' } });
         assert.equal(res.status, 409, `${from} -> ${to}`);
         assert.equal(db.log.some((q) => /^(UPDATE|INSERT)/.test(q.sql)), false);
         assert.equal(db.log.some((q) => q.sql === 'ROLLBACK'), true);
@@ -255,9 +262,9 @@ test('invalid transitions are 409 and roll back without writing', async () => {
     }
 });
 
-test('approval is refused when another appointment already holds the slot', async () => {
+test('approval is refused when another appointment overlaps the same staff time window', async () => {
     // Handlers are matched in order, so the override goes first.
-    const db = mockDb([[/AND status = 'approved' AND appointment_id <> \$2/, { rows: [{ clash: 1 }] }], ...statusMocks('pending')]);
+    const db = mockDb([[/AND a\.status = 'approved' AND a\.appointment_id <> \$2/, { rows: [{ clash: 1 }] }], ...statusMocks('pending')]);
     const res = await api.call('PATCH', '/api/admin/appointments/12/status', { token: ADMIN, body: { status: 'approved' } });
     assert.equal(res.status, 409);
     assert.match(res.json.message, /already approved/);
@@ -265,14 +272,35 @@ test('approval is refused when another appointment already holds the slot', asyn
     assert.equal(db.log.some((q) => q.sql === 'ROLLBACK'), true);
 });
 
-test('status change handles missing appointments and bad input', async () => {
+test('status change handles missing appointments, missing reason, and bad input', async () => {
     mockDb(statusMocks(null));
     assert.equal((await api.call('PATCH', '/api/admin/appointments/999/status', { token: ADMIN, body: { status: 'approved' } })).status, 404);
     mockDb([]);
+    assert.equal((await api.call('PATCH', '/api/admin/appointments/12/status', { token: ADMIN, body: { status: 'rejected' } })).status, 400);
+    assert.equal((await api.call('PATCH', '/api/admin/appointments/12/status', { token: ADMIN, body: { status: 'cancelled' } })).status, 400);
     assert.equal((await api.call('PATCH', '/api/admin/appointments/12/status', { token: ADMIN, body: { status: 'bogus' } })).status, 400);
     assert.equal((await api.call('PATCH', '/api/admin/appointments/12/status', { token: ADMIN, body: {} })).status, 400);
     assert.equal((await api.call('PATCH', '/api/admin/appointments/abc/status', { token: ADMIN, body: { status: 'approved' } })).status, 400);
     assert.equal((await api.call('PATCH', '/api/admin/appointments/12/status', { token: ADMIN, body: { status: 'approved', notes: 'n'.repeat(501) } })).status, 400);
+});
+
+test('deleting an appointment removes its history and record in one transaction', async () => {
+    const db = mockDb([
+        [/SELECT appointment_id FROM appointments WHERE appointment_id = \$1 FOR UPDATE/, { rows: [{ appointment_id: 12 }] }],
+        [/^DELETE FROM/, { rows: [] }],
+    ]);
+    const res = await api.call('DELETE', '/api/admin/appointments/12', { token: ADMIN });
+    assert.equal(res.status, 204);
+    const tx = db.log.filter((q) => q.tag === 'tx').map((q) => q.sql.split(' ').slice(0, 3).join(' '));
+    assert.deepEqual(tx, ['BEGIN', 'SELECT appointment_id FROM', 'DELETE FROM appointment_history', 'DELETE FROM appointments', 'COMMIT']);
+    assert.equal(db.released(), 1);
+});
+
+test('deleting a missing or invalid appointment returns 404 or 400', async () => {
+    mockDb([[/SELECT appointment_id FROM appointments WHERE appointment_id = \$1 FOR UPDATE/, { rows: [] }]]);
+    assert.equal((await api.call('DELETE', '/api/admin/appointments/999', { token: ADMIN })).status, 404);
+    mockDb([]);
+    assert.equal((await api.call('DELETE', '/api/admin/appointments/abc', { token: ADMIN })).status, 400);
 });
 
 test('database failures return a generic 500 without leaking details', async () => {

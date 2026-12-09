@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import { useApp } from '../../context.jsx';
-import Icon from '../../components/Icons.jsx';
-import Avatar from '../../components/Avatar.jsx';
+import CollegeBadge from '../../components/CollegeBadge.jsx';
 import StatusPill from '../../components/StatusPill.jsx';
 import LoadState from '../../components/LoadState.jsx';
-import ConfirmModal from '../../components/ConfirmModal.jsx';
 import Calendar from './Calendar.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { appointmentApi, catalogApi } from '../../lib/endpoints.js';
@@ -12,12 +10,30 @@ import { errorMessage } from '../../lib/api.js';
 import { f12 } from '../../lib/utils.js';
 import { collegeCode, formatOrigin } from '../../lib/wmsuCatalog.js';
 import { DURATIONS, ONLINE_PLATFORMS, addMinutes, durationLabel, formatVenue, timeRange } from '../../lib/meetingFormat.js';
-import { dayLabel, longDate } from './logic.js';
+import { longDate } from './logic.js';
 
-const STEPS = ['Select service', 'Select faculty', 'Date & time', 'Confirm details'];
-const SLOT_DAYS = 60; // how far ahead the server offers times
+const SLOT_DAYS = 60;
+const STEP_TITLES = [
+  'Who do you want to meet?',
+  'When works for you?',
+  'How should you meet?',
+  'Check and send',
+];
 
-// Load the services and faculty first, so the wizard can start on the right step when arriving from Find Faculty.
+function shortFacultyName(name = '') {
+  const parts = name.trim().split(/\s+/);
+  return parts.length >= 2 ? `${parts[0]} ${parts[1]}` : name;
+}
+
+function shortDayChip(dateStr) {
+  const d = new Date(dateStr + 'T00:00');
+  return {
+    wd: d.toLocaleDateString('en', { weekday: 'short' }),
+    day: d.getDate(),
+    short: d.toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' }),
+  };
+}
+
 export default function Book({ pre }) {
   const { me } = useApp();
   const isStaff = me?.role === 'staff';
@@ -29,7 +45,15 @@ export default function Book({ pre }) {
     ]),
     [isStaff]
   );
-  if (!data) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading…" /></div>;
+
+  if (!data) {
+    return (
+      <div className="card">
+        <LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading advisers…" />
+      </div>
+    );
+  }
+
   const faculty = isStaff ? data[1].filter((f) => f.id !== me.id) : data[1];
   return <BookingWizard pre={pre} services={data[0]} faculty={faculty} students={data[2]} />;
 }
@@ -38,42 +62,49 @@ function BookingWizard({ pre, services, faculty, students }) {
   const { me, toast, go } = useApp();
   const isStaff = me?.role === 'staff';
 
-  // Coming from "Book now" or Faculty Profile Modal on Find Faculty:
-  // `pre` can be a plain staffId or { staffId, serviceId?, date?, time? }.
   const preObj = pre && typeof pre === 'object' ? pre : (pre ? { staffId: pre } : null);
-  const preStaff = preObj?.staffId ? faculty.find((f) => f.id === preObj.staffId) : null;
-  const preService = preObj?.serviceId && preStaff?.service_ids.includes(preObj.serviceId)
-    ? preObj.serviceId
-    : (preStaff?.service_ids[0] || '');
-  const preDate = preService && preObj?.date ? preObj.date : '';
-  const preTime = preDate && preObj?.time ? preObj.time : '';
-  const initialStep = preService ? (preDate && preTime ? 4 : 3) : 1;
+  const preStaff = preObj?.staffId ? faculty.find((f) => f.id === Number(preObj.staffId)) : null;
+  const preService = preObj?.serviceId && preStaff?.service_ids.includes(Number(preObj.serviceId))
+    ? Number(preObj.serviceId)
+    : (preStaff?.service_ids[0] || services[0]?.id || '');
+
+  const initialStep = preStaff && preObj?.date && preObj?.time
+    ? 2
+    : preStaff
+      ? 1
+      : 0;
 
   const [step, setStep] = useState(initialStep);
-  const [bookingFor, setBookingFor] = useState('self'); // 'self' | 'student' (staff only)
+  const [bookingFor, setBookingFor] = useState('self');
   const [studentId, setStudentId] = useState('');
-  const [studentQuery, setStudentQuery] = useState('');
-  const [serviceId, setServiceId] = useState(preService || '');
-  const [staffId, setStaffId] = useState(preService ? preStaff.id : '');
-  const [collegeFilter, setCollegeFilter] = useState('');
-  const [date, setDate] = useState(preDate);
-  const [time, setTime] = useState(preTime);
+  const [serviceId, setServiceId] = useState(preService);
+  const [collegeFilter, setCollegeFilter] = useState(preStaff?.college || '');
+  const [staffId, setStaffId] = useState(preStaff?.id || '');
+  const [date, setDate] = useState(preObj?.date || '');
+  const [time, setTime] = useState(preObj?.time || '');
   const [duration, setDuration] = useState(30);
-  const [meetingMode, setMeetingMode] = useState('in_person'); // 'in_person' | 'online'
+  const [meetingMode, setMeetingMode] = useState('in_person');
   const [meetingPlatform, setMeetingPlatform] = useState('Google Meet');
   const [customPlatform, setCustomPlatform] = useState('');
   const [meetingLocation, setMeetingLocation] = useState('');
   const [reason, setReason] = useState('');
   const [booked, setBooked] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const facultyFor = (sid) => faculty.filter((f) => f.service_ids.includes(sid));
-  const selectedStaff = faculty.find((f) => f.id === staffId);
+  const matchingForService = serviceId
+    ? faculty.filter((f) => f.service_ids.includes(Number(serviceId)))
+    : faculty;
+
+  const collegesForService = [...new Set(matchingForService.map((f) => f.college).filter(Boolean))].sort();
+  const visibleFaculty = collegeFilter
+    ? matchingForService.filter((f) => f.college === collegeFilter)
+    : matchingForService;
+
+  const selectedStaff = faculty.find((f) => f.id === Number(staffId)) || null;
+  const activeStaffId = selectedStaff?.id || '';
   const selectedStudent = students.find((s) => s.id === Number(studentId));
-  const staffName = selectedStaff?.name || '';
   const staffOrigin = selectedStaff ? formatOrigin(selectedStaff.college, selectedStaff.dept) : '';
-  const serviceName = services.find((x) => x.id === serviceId)?.name || '';
+  const serviceName = services.find((x) => x.id === Number(serviceId))?.name || '';
   const attendeeLabel = isStaff
     ? (bookingFor === 'student' && selectedStudent ? `${selectedStudent.name} (Student)` : `${me.name} (Myself)`)
     : '';
@@ -88,482 +119,503 @@ function BookingWizard({ pre, services, faculty, students }) {
     meeting_location: resolvedLocation,
   });
 
-  // Open times come from the server (it knows what is already booked). Loaded once the faculty member is chosen.
-  const slotData = useLoad((signal) => (staffId && serviceId ? catalogApi.slots(staffId, serviceId, SLOT_DAYS, signal) : Promise.resolve([])), [staffId, serviceId]);
+  const slotData = useLoad(
+    (signal) => (activeStaffId && serviceId ? catalogApi.slots(activeStaffId, serviceId, SLOT_DAYS, signal) : Promise.resolve([])),
+    [activeStaffId, serviceId]
+  );
   const slotDays = slotData.data || [];
-  const slotsOn = (d) => slotDays.find((x) => x.date === d)?.slots || [];
+  const openSlotDays = slotDays.filter((d) => d.slots.some((s) => !s.busy));
+  const effectiveDate = date || openSlotDays[0]?.date || slotDays[0]?.date || '';
+  const daySlots = slotDays.find((x) => x.date === effectiveDate)?.slots || [];
 
-  const slotFitsDuration = (daySlots, slotTime, dur) => {
-    const first = daySlots.find((s) => s.time === slotTime);
+  const slotFitsDuration = (slots, slotTime, dur) => {
+    const first = slots.find((s) => s.time === slotTime);
     if (!first || first.busy) return false;
     if (dur < 60) return true;
-    const next = daySlots.find((s) => s.time === addMinutes(slotTime, 30));
+    const next = slots.find((s) => s.time === addMinutes(slotTime, 30));
     return Boolean(next && !next.busy);
   };
 
-  const pickService = (id) => { if (id !== serviceId) { setServiceId(id); setStaffId(''); setCollegeFilter(''); setDate(''); setTime(''); } };
-  const pickStaff = (id) => { if (id !== staffId) { setStaffId(id); setDate(''); setTime(''); } };
-  const pickDate = (d) => { setDate(d); setTime(''); };
-  const pickDuration = (dur) => {
-    setDuration(dur);
-    if (date && time && !slotFitsDuration(slotsOn(date), time, dur)) {
-      setTime('');
-    }
+  const canDoOneHour = Boolean(time && slotFitsDuration(daySlots, time, 60));
+
+  const handleServiceChange = (nextServiceId) => {
+    setServiceId(Number(nextServiceId));
+    setCollegeFilter('');
+    setStaffId('');
+    setDate('');
+    setTime('');
   };
+
+  const handleCollegeChange = (nextCollege) => {
+    setCollegeFilter(nextCollege);
+    setStaffId('');
+    setDate('');
+    setTime('');
+  };
+
+  const handleStaffSelect = (prof) => {
+    setStaffId(prof.id);
+    if (serviceId && !prof.service_ids.includes(Number(serviceId))) {
+      setServiceId(prof.service_ids[0] || '');
+    }
+    setDate('');
+    setTime('');
+  };
+
+  const handleDurationChange = (dur) => {
+    if (dur === 60 && effectiveDate && time && !slotFitsDuration(daySlots, time, 60)) {
+      toast('The slot right after your picked time is busy. Pick 30 minutes or choose another time.');
+      return;
+    }
+    setDuration(dur);
+  };
+
+  const stepValid = [
+    Boolean(activeStaffId && serviceId && (!isStaff || bookingFor === 'self' || studentId)),
+    Boolean(effectiveDate && time),
+    Boolean(meetingMode !== 'online' || resolvedPlatform),
+    true,
+  ][step];
 
   const submit = async () => {
     setSubmitting(true);
     try {
-      setBooked(await appointmentApi.book({
-        staff_id: staffId,
-        service_id: serviceId,
+      const res = await appointmentApi.book({
+        staff_id: activeStaffId,
+        service_id: Number(serviceId),
         ...(isStaff && bookingFor === 'student' && studentId ? { student_id: Number(studentId) } : {}),
-        date,
+        date: effectiveDate,
         time,
         duration_minutes: duration,
         meeting_mode: meetingMode,
         meeting_platform: resolvedPlatform,
         meeting_location: resolvedLocation,
         reason: reason.trim(),
-      }));
-      setConfirmOpen(false);
+      });
+      setBooked(res);
     } catch (err) {
       toast(errorMessage(err, 'Could not submit the request.'));
-      setConfirmOpen(false);
-      setTime(''); setStep(3); slotData.reload(); // the slot may have just been taken: show fresh times
+      setTime('');
+      setStep(1);
+      slotData.reload();
     } finally {
       setSubmitting(false);
     }
   };
 
-  const startOver = () => {
-    setStep(1); setServiceId(''); setStaffId(''); setDate(''); setTime('');
-    setDuration(30); setMeetingMode('in_person'); setMeetingPlatform('Google Meet');
-    setCustomPlatform(''); setMeetingLocation(''); setReason(''); setBooked(null);
+  const handleNext = () => {
+    if (!stepValid || submitting) return;
+    if (step < 3) {
+      setStep(step + 1);
+    } else {
+      submit();
+    }
   };
 
-  // ---------- Success screen ----------
-  if (booked) {
+  const resetWizard = () => {
+    setBooked(null);
+    setStep(0);
+    setStaffId('');
+    setDate('');
+    setTime('');
+    setDuration(30);
+    setMeetingMode('in_person');
+    setMeetingLocation('');
+    setReason('');
+  };
+
+  // Perforated Ticket Confirmation screen
+  if (booked && selectedStaff) {
+    const dayMeta = shortDayChip(effectiveDate);
     return (
-      <div className="success-card card">
-        <div className="success-icon"><Icon name="calendarCheck" size={38} /></div>
-        <div className="success-eyebrow">REQUEST SUBMITTED</div>
-        <h2>Your appointment request is on its way</h2>
-        <p className="text-muted">{staffName} will review your request. We’ll let you know as soon as the status changes.</p>
-        <div className="success-summary">
-          <div><div className="text-muted text-small">Reference</div><b>{booked.reference}</b></div>
-          <div><div className="text-muted text-small">Date & time</div><b>{longDate(date)} · {timeRange(time, duration)}</b></div>
-          <div><div className="text-muted text-small">Duration</div><b>{durationLabel(duration)}</b></div>
-          <div><div className="text-muted text-small">Venue</div><b>{venueSummary}</b></div>
-          <div><div className="text-muted text-small">Status</div><StatusPill status="pending" /></div>
+      <div>
+        <h1 style={{ textAlign: 'center', marginTop: 10 }}>Request sent</h1>
+        <p className="mut" style={{ textAlign: 'center', marginTop: 4 }}>
+          {shortFacultyName(selectedStaff.name)} will review it soon.
+        </p>
+
+        <div className="ticket pop">
+          <div className="hd">
+            <div className="mut">WMSU Book · meeting request</div>
+            <h2>{selectedStaff.name}</h2>
+          </div>
+          <div className="bd">
+            <div className="row sp">
+              <span className="mut">When</span>
+              <b>{dayMeta.short} · {f12(time)}</b>
+            </div>
+            <div className="row sp">
+              <span className="mut">Length</span>
+              <b>{durationLabel(duration)}</b>
+            </div>
+            <div className="row sp">
+              <span className="mut">Where</span>
+              <b>{venueSummary}</b>
+            </div>
+            <div className="row sp">
+              <span className="mut">Service</span>
+              <b>{serviceName}</b>
+            </div>
+            <div className="row sp">
+              <span className="mut">Status</span>
+              <StatusPill status="pending" />
+            </div>
+          </div>
+          <div className="perf"><span className="perf-line" /></div>
+          <div className="code">{booked.reference}</div>
         </div>
-        <div className="success-actions">
-          <button className="button button-primary" onClick={() => go(isStaff ? 'requests' : 'mine')}>
-            {isStaff ? 'View appointments' : 'View my appointments'}
+
+        <div className="row wr" style={{ justifyContent: 'center', marginTop: 18 }}>
+          <button type="button" className="tap btn" onClick={() => go(isStaff ? 'requests' : 'mine')}>
+            {isStaff ? 'View appointments' : 'View my meetings'}
           </button>
-          <button className="button" onClick={startOver}>Book another</button>
+          <button type="button" className="tap" onClick={resetWizard}>
+            Book another
+          </button>
         </div>
       </div>
     );
   }
 
-  // ---------- Step content ----------
-  const recipientReady = !isStaff || bookingFor === 'self' || Boolean(studentId);
-  const canContinue = (step === 1 && serviceId && recipientReady) || (step === 2 && staffId) || (step === 3 && date && time) || step === 4;
-  const open = date ? slotsOn(date) : [];
-  const stripDays = slotDays.slice(0, 5).map((d) => d.date);
-
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Book an Appointment</h1>
-          <p className="page-subtitle">Complete the steps below to submit an appointment request.</p>
+      <div style={{ minHeight: '64vh' }}>
+        <div className="row sp wr" style={{ margin: '6px 0 8px' }}>
+          <h1>{STEP_TITLES[step]}</h1>
+          <span className="mut">Step {step + 1} of 4</span>
         </div>
-      </div>
 
-      <div className="stepper card">
-        {STEPS.map((label, i) => {
-          const n = i + 1;
-          const state = n < step ? 'done' : n === step ? 'current' : '';
-          return (
-            <div className="stepper-item" key={label}>
-              <div className={'step ' + state}>
-                <span className="step-circle">{n < step ? <Icon name="check" size={16} /> : n}</span>
-                <span className="step-label"><small>Step {n}</small>{label}</span>
-              </div>
-              {n < STEPS.length && <span className="step-line" />}
-            </div>
-          );
-        })}
-      </div>
+        <div className="prog" role="progressbar" aria-valuenow={step + 1} aria-valuemin={1} aria-valuemax={4}>
+          <div style={{ width: `${(step + 1) * 25}%` }} />
+        </div>
 
-      <div className="card wizard-panel">
-        {step === 1 && (
-          <>
+        {/* STEP 1: Who do you want to meet? */}
+        {step === 0 && (
+          <div>
             {isStaff && (
-              <div className="staff-booking-target">
-                <h2>Who is this appointment for?</h2>
-                <p className="text-muted">Book a consultation for yourself with another professor or college, or schedule on behalf of a student.</p>
-                <div className="venue-mode-grid" style={{ marginBottom: 14 }}>
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ marginTop: 0 }}>Booking for</label>
+                <div className="row wr" style={{ gap: 8 }}>
                   <button
                     type="button"
-                    className={'venue-mode-card' + (bookingFor === 'self' ? ' active' : '')}
+                    className={'tap button-small' + (bookingFor === 'self' ? ' sel' : '')}
                     onClick={() => { setBookingFor('self'); setStudentId(''); }}
                   >
-                    <b>Myself (with another professor / college)</b>
-                    <span className="text-muted text-small">Peer consultation or inter-college meeting</span>
+                    Myself
                   </button>
                   <button
                     type="button"
-                    className={'venue-mode-card' + (bookingFor === 'student' ? ' active' : '')}
+                    className={'tap button-small' + (bookingFor === 'student' ? ' sel' : '')}
                     onClick={() => setBookingFor('student')}
                   >
-                    <b>On behalf of a student</b>
-                    <span className="text-muted text-small">Walk-in booking or advising referral</span>
+                    A student
                   </button>
                 </div>
-
-                {bookingFor === 'student' && (() => {
-                  const q = studentQuery.trim().toLowerCase();
-                  const matchingStudents = students.filter((s) =>
-                    !q || [s.name, s.email, s.student_id, s.college, s.course].join(' ').toLowerCase().includes(q)
-                  );
-                  return (
-                    <div className="student-picker-box">
-                      <label style={{ marginTop: 0 }}>Select student <span style={{ color: 'var(--color-primary)' }}>*</span></label>
-                      <input
-                        placeholder="Search by student name, ID, college, or course…"
-                        value={studentQuery}
-                        onChange={(e) => setStudentQuery(e.target.value)}
-                      />
-                      <select
-                        value={studentId}
-                        onChange={(e) => setStudentId(e.target.value)}
-                        style={{ marginTop: 8 }}
-                      >
-                        <option value="">Choose a student ({matchingStudents.length} found)</option>
-                        {matchingStudents.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}{s.student_id ? ` · ${s.student_id}` : ''}{s.course ? ` — ${s.course}` : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  );
-                })()}
+                {bookingFor === 'student' && (
+                  <select style={{ marginTop: 10, maxWidth: 360 }} value={studentId} onChange={(e) => setStudentId(e.target.value)}>
+                    <option value="">Select student…</option>
+                    {students.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}{s.student_id ? ` · ${s.student_id}` : ''}</option>
+                    ))}
+                  </select>
+                )}
               </div>
             )}
 
-            <h2>What can we help you with?</h2>
-            <p className="text-muted">Choose the service that best matches your needs.</p>
-            <div className="choice-grid">
-              {services.map((s) => {
-                const total = facultyFor(s.id).length;
-                return (
-                  <button key={s.id} disabled={!total} className={'choice' + (serviceId === s.id ? ' selected' : '')} onClick={() => pickService(s.id)}>
-                    <span className="choice-icon"><Icon name="calendar" /></span>
-                    <span className="choice-main">
-                      <b>{s.name}</b>
-                      <span className="text-muted text-small">Meet with an adviser for focused guidance and support.</span>
-                      <span className="choice-meta">{total} faculty available</span>
-                    </span>
-                    <span className="radio">{serviceId === s.id && <Icon name="check" size={14} />}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        )}
-
-        {step === 2 && (() => {
-          const allMatching = facultyFor(serviceId);
-          const colleges = [...new Set(allMatching.map((u) => u.college).filter(Boolean))].sort();
-          const filteredFaculty = collegeFilter ? allMatching.filter((u) => u.college === collegeFilter) : allMatching;
-          return (
-            <>
-              <h2>Choose a faculty member</h2>
-              <p className="text-muted">These faculty members offer {serviceName}.</p>
-              {colleges.length > 1 && (
-                <div className="form-row" style={{ marginBottom: 14 }}>
-                  <select value={collegeFilter} onChange={(e) => setCollegeFilter(e.target.value)}>
-                    <option value="">All colleges & offices ({allMatching.length})</option>
-                    {colleges.map((c) => {
-                      const code = collegeCode(c);
-                      return <option key={c} value={c}>{code ? `${code} — ` : ''}{c}</option>;
-                    })}
-                  </select>
+            {services.length > 1 && (
+              <div style={{ marginBottom: 14 }}>
+                <label style={{ marginTop: 0 }}>Purpose</label>
+                <div className="colleges" style={{ marginBottom: 0 }}>
+                  {services.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className={'tap button-small' + (Number(serviceId) === s.id ? ' sel' : '')}
+                      onClick={() => handleServiceChange(s.id)}
+                    >
+                      {s.name}
+                    </button>
+                  ))}
                 </div>
-              )}
-              <div className="choice-list">
-                {filteredFaculty.map((u) => {
-                  const next = u.next_open;
-                  const code = collegeCode(u.college);
-                  const origin = formatOrigin(u.college, u.dept);
+              </div>
+            )}
+
+            {collegesForService.length > 1 && (
+              <div className="colleges">
+                <button
+                  type="button"
+                  className={'tap button-small' + (!collegeFilter ? ' sel' : '')}
+                  onClick={() => handleCollegeChange('')}
+                >
+                  All
+                </button>
+                {collegesForService.map((c) => {
+                  const code = collegeCode(c);
                   return (
-                    <button key={u.id} className={'choice' + (staffId === u.id ? ' selected' : '')} onClick={() => pickStaff(u.id)}>
-                      <Avatar name={u.name} />
-                      <span className="choice-main">
-                        <b>{u.name}</b>
-                        <span className="text-muted text-small">{u.title || 'Faculty'}</span>
-                        {origin && (
-                          <span className="college-badge" style={{ marginTop: 4 }}>
-                            {code ? `${code} · ` : ''}{origin}
-                          </span>
-                        )}
-                        <span className="choice-meta"><Icon name="clock" size={14} /> Next: {next ? dayLabel(next.date) + ', ' + f12(next.time) : 'no open slots'}</span>
-                      </span>
-                      <span className="radio">{staffId === u.id && <Icon name="check" size={14} />}</span>
+                    <button
+                      key={c}
+                      type="button"
+                      className={'tap button-small' + (collegeFilter === c ? ' sel' : '')}
+                      onClick={() => handleCollegeChange(c)}
+                    >
+                      {code || c.replace(/^Office of (the )?/i, '')}
                     </button>
                   );
                 })}
               </div>
-            </>
-          );
-        })()}
+            )}
 
-        {step === 3 && (
-          <>
-            <h2>Select a date and time</h2>
-            <p className="text-muted">Available times for {staffName}.</p>
-
-            <div className="duration-picker">
-              <label style={{ marginTop: 0 }}>Meeting duration</label>
-              <div className="chip-list">
-                {DURATIONS.map((d) => (
+            {visibleFaculty.length > 0 ? (
+              visibleFaculty.map((p) => {
+                const isSelected = Number(staffId) === p.id;
+                return (
                   <button
-                    key={d.value}
+                    key={p.id}
                     type="button"
-                    className={'chip' + (duration === d.value ? ' active' : '')}
-                    onClick={() => pickDuration(d.value)}
+                    className={'tap prof' + (isSelected ? ' sel' : '')}
+                    onClick={() => handleStaffSelect(p)}
                   >
-                    {d.label}
+                    <CollegeBadge college={p.college} name={p.name} />
+                    <span>
+                      <b style={{ display: 'block', fontSize: 16 }}>{p.name}</b>
+                      <span className="mut">
+                        {[p.title || serviceName, p.college || p.dept].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })
+            ) : (
+              <div className="card">
+                <p className="mut">No advisers are listed for this selection yet. Try another purpose or college.</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* STEP 2: When works for you? */}
+        {step === 1 && (
+          <div>
+            {slotData.loading && <p className="mut">Loading open times…</p>}
+            {slotData.error && <p className="error-text">{slotData.error}</p>}
+
+            {!slotData.loading && openSlotDays.length > 0 && (
+              <div className="days">
+                {openSlotDays.slice(0, 14).map((d) => {
+                  const info = shortDayChip(d.date);
+                  const isSel = effectiveDate === d.date;
+                  return (
+                    <button
+                      key={d.date}
+                      type="button"
+                      className={'tap day' + (isSel ? ' sel' : '')}
+                      onClick={() => { setDate(d.date); setTime(''); }}
+                    >
+                      <span>{info.wd}</span>
+                      <b>{info.day}</b>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="row sp wr" style={{ margin: '8px 0 14px' }}>
+              <p className="mut">
+                {effectiveDate ? `${longDate(effectiveDate)} · struck-out times are taken` : 'Pick a date to see available times'}
+              </p>
+              <Calendar
+                selected={effectiveDate}
+                onSelect={(d) => { setDate(d); setTime(''); }}
+                days={SLOT_DAYS}
+              />
+            </div>
+
+            {daySlots.length > 0 ? (
+              <div className="slots">
+                {daySlots.map((s) => (
+                  <button
+                    key={s.time}
+                    type="button"
+                    className={'tap slot' + (time === s.time ? ' sel' : '')}
+                    disabled={s.busy}
+                    onClick={() => {
+                      setTime(s.time);
+                      if (duration === 60 && !slotFitsDuration(daySlots, s.time, 60)) {
+                        setDuration(30);
+                      }
+                    }}
+                  >
+                    {f12(s.time)}
                   </button>
                 ))}
               </div>
-            </div>
-
-            <div className="date-strip">
-              {stripDays.map((d) => {
-                const daySlots = slotsOn(d);
-                const openCount = daySlots.filter((s) => slotFitsDuration(daySlots, s.time, duration)).length;
-                const parsed = new Date(d + 'T00:00');
-                return (
-                  <button key={d} disabled={!openCount} className={'date-tile' + (date === d ? ' selected' : '')} onClick={() => pickDate(d)}>
-                    <small>{parsed.toLocaleDateString(undefined, { weekday: 'short' })}</small>
-                    <b>{String(parsed.getDate()).padStart(2, '0')}</b>
-                    <small>{openCount ? openCount + ' slots' : 'Full'}</small>
-                  </button>
-                );
-              })}
-            </div>
-            {slotData.loading && <p className="text-muted text-small">Loading available times…</p>}
-            {slotData.error && <p className="error-text">{slotData.error} <button className="link-button" onClick={slotData.reload}>Try again</button></p>}
-            {!slotData.loading && !slotData.error && !stripDays.length && <p className="error-text">This person has not published any availability yet.</p>}
-
-            <label>Or pick another date</label>
-            <Calendar selected={date} onSelect={pickDate} days={SLOT_DAYS} />
-
-            {date && (
-              <>
-                <h3 className="times-heading">Available times <span className="text-muted">{longDate(date)} · {durationLabel(duration)}</span></h3>
-                <div className="time-grid">
-                  {open.map((s) => {
-                    const available = slotFitsDuration(open, s.time, duration);
-                    return (
-                      <button
-                        key={s.time}
-                        disabled={!available}
-                        className={'time-slot' + (time === s.time ? ' selected' : '')}
-                        onClick={() => setTime(s.time)}
-                      >
-                        {f12(s.time)}
-                      </button>
-                    );
-                  })}
+            ) : (
+              !slotData.loading && (
+                <div className="card">
+                  <p className="mut">No open times on this date. Pick another day above.</p>
                 </div>
-                {!slotData.loading && open.every((s) => !slotFitsDuration(open, s.time, duration)) && (
-                  <p className="text-muted text-small">
-                    {duration === 60
-                      ? 'No consecutive 1-hour slots open on this day. Try 30 minutes or another date.'
-                      : 'No open times on this day. Try another date.'}
-                  </p>
-                )}
-                <div className="legend"><span>Available</span><span className="selected">Selected</span><span className="unavailable">Unavailable</span></div>
-              </>
+              )
             )}
-          </>
+          </div>
         )}
 
-        {step === 4 && (
-          <>
-            <h2>Review your request</h2>
-            <p className="text-muted">Set the meeting duration and venue/platform, then confirm before submitting.</p>
-            <div className="review-layout">
-              <div className="review-card">
-                {isStaff && (
-                  <div className="review-row">
-                    <span className="choice-icon"><Icon name="users" /></span>
-                    <div>
-                      <div className="text-muted text-small">Appointment for</div>
-                      <b>{attendeeLabel}</b>
-                      {bookingFor === 'student' && selectedStudent?.course && (
-                        <div className="text-muted text-small">{selectedStudent.course}</div>
-                      )}
-                    </div>
-                  </div>
-                )}
-                <div className="review-row"><span className="choice-icon"><Icon name="book" /></span><div><div className="text-muted text-small">Service</div><b>{serviceName}</b></div></div>
-                <div className="review-row">
-                  <span className="choice-icon"><Icon name="userPlus" /></span>
-                  <div>
-                    <div className="text-muted text-small">Faculty member</div>
-                    <b>{staffName}</b>
-                    {staffOrigin && <div className="text-muted text-small">{staffOrigin}</div>}
-                  </div>
-                </div>
-                <div className="review-row">
-                  <span className="choice-icon"><Icon name="calendar" /></span>
-                  <div>
-                    <div className="text-muted text-small">Date & time</div>
-                    <b>{longDate(date)} · {timeRange(time, duration)}</b>
-                  </div>
-                </div>
-                <div className="review-row">
-                  <span className="choice-icon"><Icon name="clock" /></span>
-                  <div>
-                    <div className="text-muted text-small">Duration</div>
-                    <b>{durationLabel(duration)}</b>
-                  </div>
-                </div>
-                <div className="review-row">
-                  <span className="choice-icon"><Icon name="sparkle" /></span>
-                  <div>
-                    <div className="text-muted text-small">Venue / Platform</div>
-                    <b>{venueSummary}</b>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label style={{ marginTop: 0 }}>Duration</label>
-                <div className="chip-list" style={{ marginBottom: 14 }}>
-                  {DURATIONS.map((d) => {
-                    const fits = !date || !time || slotFitsDuration(slotsOn(date), time, d.value);
-                    return (
-                      <button
-                        key={d.value}
-                        type="button"
-                        disabled={!fits}
-                        className={'chip' + (duration === d.value ? ' active' : '')}
-                        onClick={() => setDuration(d.value)}
-                      >
-                        {d.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <label style={{ marginTop: 0 }}>Venue / Meeting mode</label>
-                <div className="venue-mode-grid">
-                  <button
-                    type="button"
-                    className={'venue-mode-card' + (meetingMode === 'in_person' ? ' active' : '')}
-                    onClick={() => setMeetingMode('in_person')}
-                  >
-                    <b>In-Person</b>
-                    <span className="text-muted text-small">Meet on campus / faculty office</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={'venue-mode-card' + (meetingMode === 'online' ? ' active' : '')}
-                    onClick={() => setMeetingMode('online')}
-                  >
-                    <b>Online</b>
-                    <span className="text-muted text-small">Google Meet, Zoom, Teams, etc.</span>
-                  </button>
-                </div>
-
-                {meetingMode === 'in_person' ? (
-                  <>
-                    <label>Office / Room <span className="text-muted">(optional)</span></label>
-                    <input
-                      maxLength={200}
-                      placeholder={staffOrigin || 'e.g. CCS Faculty Room, 2nd Floor'}
-                      value={meetingLocation}
-                      onChange={(e) => setMeetingLocation(e.target.value)}
-                    />
-                  </>
-                ) : (
-                  <>
-                    <label>Platform <span style={{ color: 'var(--color-primary)' }}>*</span></label>
-                    <select value={meetingPlatform} onChange={(e) => setMeetingPlatform(e.target.value)}>
-                      {ONLINE_PLATFORMS.map((p) => <option key={p} value={p}>{p}</option>)}
-                    </select>
-                    {meetingPlatform === 'Other' && (
-                      <>
-                        <label>Specify platform <span style={{ color: 'var(--color-primary)' }}>*</span></label>
-                        <input
-                          maxLength={100}
-                          placeholder="e.g. Jitsi Meet, Viber, etc."
-                          value={customPlatform}
-                          onChange={(e) => setCustomPlatform(e.target.value)}
-                        />
-                      </>
-                    )}
-                    <label>Meeting link or note <span className="text-muted">(optional)</span></label>
-                    <input
-                      maxLength={200}
-                      placeholder="Paste link or note (e.g. Faculty will send Meet link)"
-                      value={meetingLocation}
-                      onChange={(e) => setMeetingLocation(e.target.value)}
-                    />
-                  </>
-                )}
-
-                <label>Reason for appointment <span className="text-muted">(optional)</span></label>
-                <textarea rows="4" placeholder="Share a short note to help your faculty member prepare…" value={reason} onChange={(e) => setReason(e.target.value)} />
-                <p className="text-muted text-small" style={{ marginTop: 8 }}>Do not include sensitive personal information.</p>
-              </div>
+        {/* STEP 3: How should you meet? */}
+        {step === 2 && selectedStaff && (
+          <div>
+            <label style={{ marginTop: 4 }}>Length</label>
+            <div className="row wr">
+              {DURATIONS.map((d) => (
+                <button
+                  key={d.value}
+                  type="button"
+                  className={'tap' + (duration === d.value ? ' sel' : '')}
+                  disabled={d.value === 60 && !canDoOneHour}
+                  onClick={() => handleDurationChange(d.value)}
+                >
+                  {d.value === 60 ? '1 hour' : '30 minutes'}
+                </button>
+              ))}
             </div>
-          </>
-        )}
+            {!canDoOneHour && (
+              <p className="mut" style={{ marginTop: 6 }}>
+                1 hour requires two consecutive open 30-minute slots.
+              </p>
+            )}
 
-        <div className="wizard-footer">
-          <button className="button" onClick={() => (step === 1 ? go('dashboard') : setStep(step - 1))}>{step === 1 ? 'Cancel' : 'Back'}</button>
-          {step < 4
-            ? <button className="button button-primary" disabled={!canContinue} onClick={() => setStep(step + 1)}>Continue <Icon name="arrow" size={16} /></button>
-            : (
+            <label>Format</label>
+            <div className="row wr">
               <button
-                className="button button-primary"
-                disabled={submitting || (meetingMode === 'online' && !resolvedPlatform)}
-                onClick={() => setConfirmOpen(true)}
+                type="button"
+                className={'tap' + (meetingMode === 'in_person' ? ' sel' : '')}
+                onClick={() => setMeetingMode('in_person')}
               >
-                {submitting ? 'Submitting…' : 'Submit appointment request'} <Icon name="arrow" size={16} />
+                In-person
               </button>
+              <button
+                type="button"
+                className={'tap' + (meetingMode === 'online' ? ' sel' : '')}
+                onClick={() => setMeetingMode('online')}
+              >
+                Online
+              </button>
+            </div>
+
+            {meetingMode === 'online' ? (
+              <div style={{ marginTop: 12 }}>
+                <label style={{ marginTop: 0 }}>Platform</label>
+                <div className="colleges" style={{ marginBottom: 10 }}>
+                  {ONLINE_PLATFORMS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      className={'tap button-small' + (meetingPlatform === p ? ' sel' : '')}
+                      onClick={() => setMeetingPlatform(p)}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+                {meetingPlatform === 'Other' && (
+                  <input
+                    style={{ marginBottom: 10 }}
+                    maxLength={100}
+                    placeholder="Specify platform…"
+                    value={customPlatform}
+                    onChange={(e) => setCustomPlatform(e.target.value)}
+                  />
+                )}
+                <input
+                  maxLength={200}
+                  placeholder="Meeting link or note (optional)"
+                  value={meetingLocation}
+                  onChange={(e) => setMeetingLocation(e.target.value)}
+                />
+              </div>
+            ) : (
+              <div style={{ marginTop: 12 }}>
+                <label style={{ marginTop: 0 }}>Room or office (optional)</label>
+                <input
+                  maxLength={200}
+                  placeholder={staffOrigin || 'Faculty office / room'}
+                  value={meetingLocation}
+                  onChange={(e) => setMeetingLocation(e.target.value)}
+                />
+              </div>
             )}
-        </div>
+
+            <label htmlFor="booking-note">
+              Note for {shortFacultyName(selectedStaff.name)} (optional)
+            </label>
+            <textarea
+              id="booking-note"
+              placeholder="What would you like to talk about?"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </div>
+        )}
+
+        {/* STEP 4: Check and send */}
+        {step === 3 && selectedStaff && (
+          <div className="card">
+            <div className="row">
+              <CollegeBadge college={selectedStaff.college} name={selectedStaff.name} />
+              <div>
+                <h3>{selectedStaff.name}</h3>
+                <div className="mut">
+                  {[serviceName, selectedStaff.college || selectedStaff.dept].filter(Boolean).join(' · ')}
+                </div>
+              </div>
+            </div>
+
+            <hr className="summary-hr" />
+
+            {isStaff && (
+              <div className="row sp" style={{ marginBottom: 8 }}>
+                <span className="mut">Booked for</span>
+                <b>{attendeeLabel}</b>
+              </div>
+            )}
+            <div className="row sp">
+              <span className="mut">When</span>
+              <b>{longDate(effectiveDate)}, {timeRange(time, duration)}</b>
+            </div>
+            <div className="row sp" style={{ marginTop: 8 }}>
+              <span className="mut">Length</span>
+              <b>{durationLabel(duration)}</b>
+            </div>
+            <div className="row sp" style={{ marginTop: 8 }}>
+              <span className="mut">Format</span>
+              <b>{venueSummary}</b>
+            </div>
+            {reason.trim() && (
+              <div className="feedback-note" style={{ marginTop: 14 }}>
+                <b>Your note:</b> “{reason.trim()}”
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {confirmOpen && (
-        <ConfirmModal
-          title="Submit appointment request?"
-          message="Your request will be sent to the faculty member for approval."
-          details={[
-            ...(isStaff ? [{ label: 'Booked for', value: attendeeLabel }] : []),
-            { label: 'Service', value: serviceName },
-            { label: 'Faculty', value: staffName },
-            ...(staffOrigin ? [{ label: 'College / Office', value: staffOrigin }] : []),
-            { label: 'Date & time', value: `${longDate(date)} · ${timeRange(time, duration)}` },
-            { label: 'Duration', value: durationLabel(duration) },
-            { label: 'Venue / Platform', value: venueSummary },
-          ]}
-          confirmLabel="Yes, submit request"
-          busy={submitting}
-          onCancel={() => setConfirmOpen(false)}
-          onConfirm={submit}
-        />
-      )}
+      <div className="foot">
+        <button
+          type="button"
+          className="tap"
+          style={step === 0 ? { visibility: 'hidden' } : undefined}
+          disabled={submitting}
+          onClick={() => setStep(Math.max(0, step - 1))}
+        >
+          Back
+        </button>
+        <button
+          type="button"
+          className="tap btn"
+          disabled={!stepValid || submitting}
+          onClick={handleNext}
+        >
+          {submitting ? 'Sending…' : (step === 3 ? 'Send request' : 'Continue')}
+        </button>
+      </div>
     </>
   );
 }

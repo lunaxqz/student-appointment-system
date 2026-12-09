@@ -1,159 +1,314 @@
 import { useState } from 'react';
 import { useApp } from '../../context.jsx';
 import Icon from '../../components/Icons.jsx';
-import Avatar from '../../components/Avatar.jsx';
+import CollegeBadge from '../../components/CollegeBadge.jsx';
+import SaliMascot from '../../components/SaliMascot.jsx';
 import LoadState from '../../components/LoadState.jsx';
 import useLoad from '../../lib/useLoad.js';
 import { catalogApi } from '../../lib/endpoints.js';
-import { f12, ymd } from '../../lib/utils.js';
+import { DAYS, f12 } from '../../lib/utils.js';
 import { collegeCode, WMSU_COLLEGES, WMSU_OFFICES } from '../../lib/wmsuCatalog.js';
-import { dayLabel } from '../appointments/logic.js';
-import FacultyProfileModal from './FacultyProfileModal.jsx';
+import { dayLabel, longDate } from '../appointments/logic.js';
+
+const LOOKAHEAD_DAYS = 14;
 
 export default function FindFaculty({ setPre }) {
   const { me, go } = useApp();
-  const { data, loading, error, reload } = useLoad((signal) => Promise.all([catalogApi.faculty({}, signal), catalogApi.services(signal)]), []);
+  const { data, loading, error, reload } = useLoad(
+    (signal) => Promise.all([catalogApi.faculty({}, signal), catalogApi.services(signal)]),
+    []
+  );
+
   const [query, setQuery] = useState('');
   const [college, setCollege] = useState('');
   const [service, setService] = useState('');
-  const [availability, setAvailability] = useState('');
-  const [profileUserId, setProfileUserId] = useState(null);
+  const [selectedStaffId, setSelectedStaffId] = useState(null);
+  const [activeServiceId, setActiveServiceId] = useState(null);
+  const [selectedDate, setSelectedDate] = useState('');
+  const [selectedTime, setSelectedTime] = useState('');
 
-  if (!data) return <div className="card"><LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading faculty…" /></div>;
-  const [rawFaculty, services] = data;
-  // Staff browsing faculty should see other professors/colleges, not themselves.
+  const rawFaculty = data ? data[0] : [];
+  const services = data ? data[1] : [];
   const faculty = me?.role === 'staff' ? rawFaculty.filter((u) => u.id !== me.id) : rawFaculty;
   const serviceName = (id) => services.find((x) => x.id === id)?.name || '';
 
-  const weekFromNow = new Date();
-  weekFromNow.setDate(weekFromNow.getDate() + 7);
-
-  const presentOrigins = new Set(faculty.map((u) => u.college).filter(Boolean));
-  const collegeOptions = WMSU_COLLEGES.filter((c) => presentOrigins.has(c.name));
-  const officeOptions = WMSU_OFFICES.filter((o) => presentOrigins.has(o));
-  const otherOrigins = [...presentOrigins]
-    .filter((name) => !WMSU_COLLEGES.some((c) => c.name === name) && !WMSU_OFFICES.includes(name))
-    .sort();
-
   const list = faculty
-    .map((user) => ({ user, serviceIds: user.service_ids, next: user.next_open }))
-    .filter(({ user, serviceIds, next }) => {
+    .filter((user) => {
       const code = collegeCode(user.college);
-      const text = [user.name, user.title, user.college, code, user.dept, serviceIds.map(serviceName).join(' ')].join(' ').toLowerCase();
+      const text = [user.name, user.title, user.college, code, user.dept, user.service_ids.map(serviceName).join(' ')].join(' ').toLowerCase();
       if (!text.includes(query.toLowerCase())) return false;
       if (college && user.college !== college) return false;
-      if (service && !serviceIds.includes(Number(service))) return false;
-      if (availability === 'week' && !(next && next.date <= ymd(weekFromNow))) return false;
+      if (service && !user.service_ids.includes(Number(service))) return false;
       return true;
     })
-    .sort((a, b) => (a.next ? a.next.date + a.next.time : '9').localeCompare(b.next ? b.next.date + b.next.time : '9'));
+    .sort((a, b) => (a.next_open ? a.next_open.date + a.next_open.time : '9').localeCompare(b.next_open ? b.next_open.date + b.next_open.time : '9'));
 
-  const clearFilters = () => { setQuery(''); setCollege(''); setService(''); setAvailability(''); };
+  const selected = list.find((u) => u.id === selectedStaffId) || list[0] || null;
+  const resolvedServiceId = selected
+    ? (activeServiceId && selected.service_ids.includes(activeServiceId) ? activeServiceId : (selected.service_ids[0] || ''))
+    : '';
+
+  const slotState = useLoad(
+    (signal) => (selected && resolvedServiceId ? catalogApi.slots(selected.id, resolvedServiceId, LOOKAHEAD_DAYS, signal) : Promise.resolve([])),
+    [selected?.id, resolvedServiceId]
+  );
+
+  if (!data) {
+    return (
+      <div className="card">
+        <LoadState loading={loading} error={error} onRetry={reload} loadingText="Loading professors…" />
+      </div>
+    );
+  }
+
+  const presentOrigins = new Set(faculty.map((u) => u.college).filter(Boolean));
+  const originPills = [
+    ...WMSU_COLLEGES.filter((c) => presentOrigins.has(c.name)).map((c) => ({ value: c.name, label: c.code })),
+    ...WMSU_OFFICES.filter((o) => presentOrigins.has(o)).map((o) => ({ value: o, label: o.replace(/^Office of (the )?/i, '') })),
+  ];
+
+  const slotDays = slotState.data || [];
+  const effectiveDate = selectedDate && slotDays.some((d) => d.date === selectedDate)
+    ? selectedDate
+    : (slotDays.find((d) => d.slots.some((s) => !s.busy))?.date || slotDays[0]?.date || '');
+  const currentDay = slotDays.find((d) => d.date === effectiveDate);
+  const currentSlots = currentDay?.slots || [];
+  const openCount = currentSlots.filter((s) => !s.busy).length;
+
+  const selectProfessor = (u) => {
+    setSelectedStaffId(u.id);
+    setActiveServiceId(u.service_ids[0] || null);
+    setSelectedDate('');
+    setSelectedTime('');
+  };
+
+  const handleBook = () => {
+    if (!selected) return;
+    setPre({
+      staffId: selected.id,
+      serviceId: resolvedServiceId,
+      ...(selectedTime && effectiveDate ? { date: effectiveDate, time: selectedTime } : {}),
+    });
+    go('book');
+  };
+
+  const weeklyHours = selected
+    ? (selected.weekly_hours || []).filter((b) => !resolvedServiceId || b.service_id === resolvedServiceId)
+    : [];
 
   return (
     <>
       <div className="page-header">
         <div>
-          <h1>Find Faculty</h1>
-          <p className="page-subtitle">Find the right faculty member or campus office for your academic needs.</p>
+          <h1>Professors</h1>
+          <p className="page-subtitle">Pick an adviser to inspect weekly hours and jump straight to booking.</p>
         </div>
+      </div>
+
+      <div className="college-pill-strip">
+        <button
+          type="button"
+          className={'tap button-small' + (!college ? ' sel' : '')}
+          onClick={() => { setCollege(''); setSelectedStaffId(null); setSelectedDate(''); setSelectedTime(''); }}
+        >
+          All ({faculty.length})
+        </button>
+        {originPills.map((p) => (
+          <button
+            key={p.value}
+            type="button"
+            className={'tap button-small' + (college === p.value ? ' sel' : '')}
+            onClick={() => { setCollege(p.value); setSelectedStaffId(null); setSelectedDate(''); setSelectedTime(''); }}
+          >
+            {p.label}
+          </button>
+        ))}
       </div>
 
       <div className="toolbar card">
         <div className="search-field">
           <Icon name="search" size={18} />
-          <input placeholder="Search by name, college, department, or service…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input placeholder="Search by name, department, or service…" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
-        <select value={college} onChange={(e) => setCollege(e.target.value)}>
-          <option value="">All colleges & offices</option>
-          {collegeOptions.length > 0 && (
-            <optgroup label="Academic Colleges">
-              {collegeOptions.map((c) => <option key={c.name} value={c.name}>{c.code} — {c.name}</option>)}
-            </optgroup>
-          )}
-          {officeOptions.length > 0 && (
-            <optgroup label="University Offices">
-              {officeOptions.map((o) => <option key={o} value={o}>{o}</option>)}
-            </optgroup>
-          )}
-          {otherOrigins.length > 0 && (
-            <optgroup label="Other Units">
-              {otherOrigins.map((o) => <option key={o} value={o}>{o}</option>)}
-            </optgroup>
-          )}
-        </select>
         <select value={service} onChange={(e) => setService(e.target.value)}>
           <option value="">All services</option>
           {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
-        <select value={availability} onChange={(e) => setAvailability(e.target.value)}>
-          <option value="">Any availability</option>
-          <option value="week">Available within 7 days</option>
-        </select>
-        <button className="button" onClick={clearFilters}>Clear filters</button>
+        {(query || college || service) && (
+          <button type="button" className="tap button-small" onClick={() => { setQuery(''); setCollege(''); setService(''); }}>Clear</button>
+        )}
       </div>
 
-      <div className="results-bar">
-        <span><b>{list.length}</b> faculty members available</span>
-        <span>Sorted by earliest availability</span>
-      </div>
+      {!list.length ? (
+        <div className="card empty-mascot">
+          <SaliMascot size={80} />
+          <h3>No professors match</h3>
+          <p className="mut">Try another college or clear your search.</p>
+          <div style={{ marginTop: 12 }}>
+            <button type="button" className="tap button-small" onClick={() => { setQuery(''); setCollege(''); setService(''); }}>
+              Clear filters
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="directory-split">
+          <div className="directory-list-panel">
+            <div className="directory-list">
+              {list.map((u) => {
+                const isSelected = selected?.id === u.id;
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    className={'directory-item' + (isSelected ? ' selected' : '')}
+                    onClick={() => selectProfessor(u)}
+                  >
+                    <CollegeBadge college={u.college} name={u.name} small />
+                    <div className="directory-item-main">
+                      <b>{u.name}</b>
+                      <div className="mut">
+                        {u.dept || u.college || u.title || 'Faculty'}
+                      </div>
+                      <div className="directory-item-next">
+                        {u.next_open ? `Next: ${dayLabel(u.next_open.date)}, ${f12(u.next_open.time)}` : 'No open slots'}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-      <div className="faculty-grid">
-        {list.map(({ user, serviceIds, next }) => {
-          const code = collegeCode(user.college);
-          return (
-            <div className="card faculty-card" key={user.id}>
-              <div className="faculty-head">
-                <Avatar name={user.name} />
+          {selected && (
+            <section className="card directory-detail">
+              <div className="directory-detail-head">
+                <CollegeBadge college={selected.college} name={selected.name} />
                 <div>
-                  <b>{user.name}</b>
-                  <div className="text-muted text-small">{user.title || 'Faculty'}</div>
-                  {(user.college || user.dept) && (
+                  <h2>{selected.name}</h2>
+                  <div className="mut">{selected.title || 'Faculty'}</div>
+                  {(selected.college || selected.dept) && (
                     <div className="faculty-origin">
-                      {user.college && <span className="college-badge">{code ? `${code} · ` : ''}{user.college}</span>}
-                      {user.dept && user.dept !== user.college && (
-                        <span className="text-muted text-small">{user.dept}</span>
+                      {selected.college && (
+                        <span className="college-badge">
+                          {collegeCode(selected.college) ? `${collegeCode(selected.college)} · ` : ''}{selected.college}
+                        </span>
+                      )}
+                      {selected.dept && selected.dept !== selected.college && (
+                        <span className="mut">{selected.dept}</span>
                       )}
                     </div>
                   )}
                 </div>
               </div>
-              <p className="text-small">{user.bio || 'Provides student-centered guidance through individual appointments.'}</p>
-              <div className="tag-list">{serviceIds.map((i) => <span className="tag" key={i}>{serviceName(i)}</span>)}</div>
 
-              <div className="faculty-next">
-                <Icon name="calendar" />
-                <div>
-                  <div className="text-muted text-small">Next available</div>
-                  <b>{next ? dayLabel(next.date) + ', ' + f12(next.time) : 'No open slots'}</b>
+              {selected.bio && <p className="mut" style={{ marginTop: 12 }}>{selected.bio}</p>}
+
+              {selected.service_ids.length > 0 && (
+                <div className="profile-section">
+                  <h3>{selected.service_ids.length > 1 ? 'Service' : 'Service offered'}</h3>
+                  <div className="chip-list">
+                    {selected.service_ids.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={'tap button-small' + (resolvedServiceId === id ? ' sel' : '')}
+                        onClick={() => { setActiveServiceId(id); setSelectedDate(''); setSelectedTime(''); }}
+                      >
+                        {serviceName(id)}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-              <div className="faculty-actions">
-                <button className="button" onClick={() => setProfileUserId(user.id)}>View profile</button>
-                <button className="button button-primary" onClick={() => { setPre({ staffId: user.id }); go('book'); }}>Book now</button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      {!list.length && <p className="text-muted">No one matches. Clear the filters and try again.</p>}
+              )}
 
-      {profileUserId && (() => {
-        const selected = faculty.find((u) => u.id === profileUserId);
-        if (!selected) return null;
-        return (
-          <FacultyProfileModal
-            user={selected}
-            services={services}
-            onClose={() => setProfileUserId(null)}
-            onBookSlot={(booking) => {
-              setProfileUserId(null);
-              setPre(booking);
-              go('book');
-            }}
-          />
-        );
-      })()}
+              <div className="profile-section">
+                <h3>Weekly hours</h3>
+                {weeklyHours.length > 0 ? (
+                  <div className="weekly-hours-list">
+                    {weeklyHours.map((b, idx) => (
+                      <div className="weekly-hours-item" key={`${b.weekday}-${b.start}-${idx}`}>
+                        <span className="weekly-day">{DAYS[b.weekday]}</span>
+                        <span>{f12(b.start)} – {f12(b.end)}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mut">No weekly schedule published yet.</p>
+                )}
+              </div>
+
+              <div className="profile-section">
+                <h3>Available times</h3>
+                {slotState.loading && <p className="mut">Loading open times…</p>}
+                {slotState.error && <p className="error-text">{slotState.error}</p>}
+                {!slotState.loading && !slotState.error && !slotDays.length && (
+                  <p className="mut">No open times in the next {LOOKAHEAD_DAYS} days.</p>
+                )}
+                {!slotState.loading && !slotState.error && slotDays.length > 0 && (
+                  <>
+                    <div className="profile-day-strip">
+                      {slotDays.slice(0, 7).map((d) => {
+                        const count = d.slots.filter((s) => !s.busy).length;
+                        const parsed = new Date(d.date + 'T00:00');
+                        return (
+                          <button
+                            key={d.date}
+                            type="button"
+                            className={'date-tile' + (effectiveDate === d.date ? ' selected' : '')}
+                            onClick={() => { setSelectedDate(d.date); setSelectedTime(''); }}
+                          >
+                            <small>{parsed.toLocaleDateString('en', { weekday: 'short' })}</small>
+                            <b>{parsed.getDate()}</b>
+                            <small>{count ? `${count} open` : 'Full'}</small>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {effectiveDate && (
+                      <>
+                        <div className="profile-slots-heading">
+                          <b>{longDate(effectiveDate)}</b>
+                          <span className="mut">
+                            {openCount ? `${openCount} available` : 'Fully booked'}
+                          </span>
+                        </div>
+                        <div className="time-grid">
+                          {currentSlots.map((s) => (
+                            <button
+                              key={s.time}
+                              type="button"
+                              disabled={s.busy}
+                              className={'time-slot' + (selectedTime === s.time ? ' selected' : '')}
+                              onClick={() => setSelectedTime(selectedTime === s.time ? '' : s.time)}
+                            >
+                              {f12(s.time)}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <div className="directory-detail-footer">
+                <button
+                  type="button"
+                  className="tap btn"
+                  style={{ width: '100%' }}
+                  disabled={!resolvedServiceId}
+                  onClick={handleBook}
+                >
+                  {selectedTime && effectiveDate
+                    ? `Book ${f12(selectedTime)} · ${dayLabel(effectiveDate)}`
+                    : `Book with ${selected.name}`}
+                </button>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
     </>
   );
 }

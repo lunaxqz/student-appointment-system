@@ -56,6 +56,8 @@ router.patch('/appointments/:id/status', validate([
     body('notes').optional().isString().isLength({ max: 500 }).withMessage('Notes are limited to 500 characters.'),
 ]), c.changeAppointmentStatus);
 
+router.delete('/appointments/:id', validate([id]), c.deleteAppointment);
+
 // ---------- faculty, services and who offers what ----------
 
 router.get('/staff', staff.listStaff);

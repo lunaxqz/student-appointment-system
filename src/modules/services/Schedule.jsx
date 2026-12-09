@@ -58,7 +58,7 @@ export default function Schedule({ staffId, title, subtitle, children }) {
   const serviceId = Number(form.service_id) || offered[0]?.id;
   const addBlock = async () => {
     const { weekday, start, end } = form;
-    if (!serviceId) return toast('Assign a service to this person first (Manage Staff).');
+    if (!serviceId) return toast('No active services found. An administrator can add services under Manage Users.');
     if (tm(end) - tm(start) < 30) return toast('End time must be at least 30 minutes after start.');
     if (availability.some((r) => r.weekday === +weekday && tm(start) < tm(r.end) && tm(end) > tm(r.start))) return toast('This overlaps an existing block.');
     setSaving(true);
@@ -113,7 +113,7 @@ export default function Schedule({ staffId, title, subtitle, children }) {
             <button className="button button-primary" onClick={addBlock} disabled={saving || !offered.length} style={{ alignSelf: 'flex-end' }}>{saving ? 'Adding…' : 'Add block'}</button>
             <button className="button" onClick={() => setAdding(false)} style={{ alignSelf: 'flex-end' }}>Cancel</button>
           </div>
-          {!offered.length && <p className="error-text">No services assigned yet. An administrator can assign them under Manage Staff.</p>}
+          {!offered.length && <p className="error-text">No active services available yet. An administrator can add services under Manage Users.</p>}
           <p className="text-muted text-small" style={{ marginTop: 8 }}>Blocks repeat every week and are split into 30-minute slots students can book.</p>
         </div>
       )}
